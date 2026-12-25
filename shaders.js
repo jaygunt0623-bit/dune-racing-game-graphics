@@ -68,7 +68,7 @@ vec3 water_light(vec3 P,vec3 N,float sh){
   float under=smoothstep(.02,-.22,P.y), near=smoothstep(2.6,.2,P.y)*step(0.,P.y);
   float lake=step(distance(P.xz,uLakeP.xy),uLakeP.z);
   float up=clamp(N.y*.8+.3,0.,1.);
-  return SUN*caustic(P)*fx(7)*sh*lake*(under*up*7.5*exp(P.y*.22)+near*(1.-up)*.35);
+  return SUN*caustic(P)*fx(7)*sh*lake*(under*up*10.*mix(.25,1.,smoothstep(.4,1.,-P.y))*exp(P.y*.22)+near*(1.-up)*.35);
 }
 vec3 absorb(vec3 c,vec3 P){ return P.y<0. ? c*exp(P.y*vec3(.62,.16,.13)) : c; }
 
@@ -269,12 +269,12 @@ void main(){ float dep=-texture(tGeo,vW.xz/W).w; if(dep<-.12) discard;
   vec3 V=normalize(uCam-vW); float dist=length(uCam-vW);
   vec2 g=(texture(tDet,vec3(vW.xz/9.+uTime*vec2(.018,.011),6.)).rg+texture(tDet,vec3(vW.zx/5.3-uTime*vec2(.013,.021),6.)).rg-1.)*exp(-dist/160.);
   vec3 N=normalize(vec3(-g.x*.085,1.,-g.y*.085));
-  float F=.025+.975*pow(1.-max(dot(N,V),0.),4.2); 
+  float F=.07+.93*pow(1.-max(dot(N,V),0.),2.5);   // softer than real water, so the mirror still reads from the driving camera
   // [FX 7] planar reflection: the scene drawn a second time from under the water, sampled by screen position
-  vec2 uv=vS.xy/vS.w*.5+.5; vec3 ref=texture(tRef,clamp(uv+g*vec2(.022,.05),.002,.998)).rgb;
-  vec3 dull=vec3(.13,.29,.33); float on=fx(6); ref=mix(dull,ref,on); F=mix(.45,max(F,.10),on);
+  vec2 uv=vS.xy/vS.w*.5+.5; vec3 ref=texture(tRef,clamp(uv+g*vec2(.014,.034),.002,.998)).rgb;
+  vec3 dull=vec3(.13,.29,.33); float on=fx(6); ref=mix(dull,ref,on); F=mix(.45,F,on);
   float sh=fx(4)>.5?duneShadow(vW+vec3(0.,.3,0.)):1.;
-  float da=1.-exp(-max(dep,0.)*.26); vec3 deep=mix(vec3(.04,.36,.36),vec3(.015,.20,.24),clamp(dep*.35,0.,1.))*(.55+.45*sh);
+  float da=1.-exp(-max(dep,0.)*.26)*(1.-.30*smoothstep(.05,.40,dep)); vec3 deep=mix(vec3(.04,.36,.36),vec3(.015,.20,.24),clamp(dep*.35,0.,1.))*(.55+.45*sh);
   vec3 c=ref*F+deep*(1.-F)*da; float a=F+(1.-F)*da;
   float sp=pow(max(dot(N,normalize(uSun+V)),0.),900.); c+=SUN*sp*7.*sh*on;
   float fo=smoothstep(.16,.0,dep+(texture(tDet,vec3(vW.xz/3.+uTime*.02,0.)).r-.5)*.22+sin(uTime*1.1+vW.x*.2)*.025); 
