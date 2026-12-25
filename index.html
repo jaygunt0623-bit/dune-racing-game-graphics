@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Dune rally racer</title>
+<meta name="claude:search" content="A 3D desert buggy racing game that runs in the browser. Race five rivals over sand dunes, through a rock arch and an oasis ford, with drifting, jumps and boost. An effects lab shows ten real-time graphics techniques (procedural noise, normal maps, roughness, ambient occlusion, soft shadows, subsurface scattering, reflections, caustics, rim light, volumetric fog) with switches and a draggable before and after line. Also a WebGL shader demo or off-road kart racer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700;800&family=Saira:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light;--paper:#fbf7ee;--ink:#16191b;--red:#c9231a;--teal:#0f5a63;--line:#16191b2e;--d:"Saira Condensed","Arial Narrow",sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#0f5a63;color:var(--ink);font:500 16px/1.45 Saira,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0}
+button{font:700 18px/1 var(--d);color:inherit;background:var(--paper);border:2px solid var(--ink);border-radius:4px;min-height:44px;padding:0 16px;cursor:pointer;touch-action:manipulation}
+button:hover{background:#fff}button:focus-visible,#knob:focus-visible{outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 0 6px var(--teal)}
+button.go{background:var(--red);color:#fff;border-color:var(--red)}button.go:hover{background:#a81a12}
+[hidden]{display:none!important}
+.paper{background:var(--paper);border-radius:6px;box-shadow:0 6px 28px #1a0c0455}
+/* menu */
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(16px,4vw,48px);background:linear-gradient(0deg,#1c0d06d9,#1c0d0600 62%);color:#fff;overflow:auto}
+#menu h1{font:800 clamp(52px,11vw,124px)/.86 var(--d);margin:auto 0 10px;text-shadow:0 2px 24px #0006}
+#menu p{margin:0 0 18px;max-width:52ch;font-size:17px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#menu .big:not(.go){color:var(--ink)}#menu .big{font-size:24px;min-height:58px;padding:0 28px}
+.seg{display:inline-flex;border:2px solid var(--paper);border-radius:4px;overflow:hidden}.seg button{border:0;border-radius:0;background:#0000;color:#fff;min-width:44px}.seg button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
+.opt{display:inline-flex;align-items:center;gap:10px;margin-right:8px}body.touch .keys{display:none}
+.keys{margin-top:18px;display:flex;flex-wrap:wrap;gap:6px 20px;font-size:15px}.keys b{font:700 15px/1 var(--d);background:#fff;color:var(--ink);padding:3px 7px;border-radius:3px;margin-right:5px}
+/* hud */
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud button{pointer-events:auto}
+#stat{position:absolute;left:14px;top:14px;display:flex;padding:8px 0}
+#stat div{padding:0 14px;border-left:1px solid var(--line)}#stat div:first-child{border:0}
+#stat span{display:block;font-size:13px;line-height:1.2}#stat b{font:800 28px/1 var(--d);font-variant-numeric:tabular-nums;white-space:nowrap}#stat div:first-child b{color:var(--red)}
+#map{position:absolute;right:14px;top:14px;width:132px;height:132px}
+#tools{position:absolute;right:14px;top:154px;display:flex;flex-direction:column;gap:8px;width:132px}#tools button{font-size:16px;padding:0 8px}
+#spd{position:absolute;right:14px;bottom:14px;padding:10px 16px 12px;width:172px}
+#spd b{font:800 60px/.85 var(--d);font-variant-numeric:tabular-nums}#spd span{font-size:14px;margin-left:6px}
+#bar{height:12px;border:2px solid var(--ink);border-radius:3px;margin-top:8px;overflow:hidden}#bar i{display:block;height:100%;width:100%;background:var(--red);transform-origin:0 0}
+#spd small{font-size:13px}
+#big{position:absolute;left:0;right:0;top:24%;text-align:center;font:800 clamp(56px,14vw,150px)/.9 var(--d);color:#fff;text-shadow:0 4px 30px #2008}
+#msg{position:absolute;left:50%;top:14%;transform:translateX(-50%);padding:8px 16px;font:700 19px/1.2 var(--d);text-align:center;max-width:calc(100% - 32px)}
+#touch{position:absolute;left:14px;right:14px;bottom:14px;display:none;justify-content:space-between;align-items:flex-end}
+#touch button{width:72px;height:72px;padding:0;background:#fbf7eec9;touch-action:none}#touch div{display:flex;gap:10px}
+body.touch #touch{display:flex}body.touch #spd{bottom:100px;width:auto;padding:6px 12px 8px}body.touch #spd b{font-size:38px}body.touch #spd small{display:none}
+/* lab */
+#lab{position:fixed;inset:0;pointer-events:none}
+#sheet{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;width:min(1080px,calc(100% - 24px));pointer-events:auto;overflow:hidden}
+#cells{display:grid;grid-template-columns:repeat(10,minmax(86px,1fr));overflow-x:auto;border-bottom:2px solid var(--ink);scrollbar-width:thin}
+#cells button{border:0;border-right:1px solid var(--line);border-radius:0;background:none;padding:8px 6px;min-height:66px;font:600 14px/1.15 Saira,sans-serif;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:4px}
+#cells button b{font:800 20px/1 var(--d)}#cells button.off{color:#6a6257;text-decoration:line-through}#cells button[aria-current=true]{background:var(--teal);color:#fff}
+#cells button:focus-visible{outline-offset:-4px;box-shadow:none;outline-color:var(--red)}
+#info{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 20px;padding:14px 18px 16px;align-items:center}
+#info h2{font:800 32px/1.05 var(--d);margin:0 0 4px}#info p{margin:0;max-width:66ch}#info p+p{font-size:15px;color:#4b453d;margin-top:4px}
+#labtop{position:absolute;left:14px;top:14px;right:14px;pointer-events:none}#labtop button{pointer-events:auto}
+#split{position:absolute;top:0;bottom:0;width:0;border-left:3px solid #fff;filter:drop-shadow(0 0 5px #0009)}
+#knob{position:absolute;left:-29px;top:36%;width:56px;height:56px;border-radius:50%;border:3px solid var(--ink);background:#fff;padding:0;pointer-events:auto;touch-action:none;cursor:ew-resize;display:grid;place-items:center}
+#split span{position:absolute;top:calc(36% + 66px);font:800 20px/1 var(--d);background:var(--ink);color:#fff;padding:6px 10px;border-radius:3px}#split .l{right:12px}#split .r{left:12px;background:var(--red)}
+/* results */
+#res{position:fixed;inset:0;display:grid;place-items:center;padding:16px;overflow:auto;background:#1c0d0666}#res>div{width:min(460px,100%);padding:22px}
+#res h2{font:800 46px/1 var(--d);margin:0 0 12px}#res table{width:100%;border-collapse:collapse;margin-bottom:18px;font-variant-numeric:tabular-nums}#res td{padding:7px 4px;border-top:1px solid var(--line)}#res td:last-child{text-align:right}#res tr.me{font-weight:700;color:var(--red)}
+#load{position:fixed;inset:0;background:#c9752f;color:#1c0d06;display:grid;place-content:center;text-align:center;padding:24px;gap:14px}#load b{font:800 64px/.9 var(--d)}#load i{display:block;height:10px;border:2px solid #1c0d06;border-radius:3px;overflow:hidden}#load i:before{content:"";display:block;height:100%;width:calc(var(--p,0)*100%);background:#1c0d06}
+@media(max-width:640px){#map{width:96px;height:96px}#tools{top:118px;width:96px}#stat div{padding:0 9px}#stat b{font-size:21px}#info{padding:10px 14px 12px;grid-template-columns:1fr}#info h2{font-size:26px}#info p{font-size:15px;line-height:1.35}#info p+p{font-size:14px}#knob,#split span{margin-top:-60px}}
+@media(max-height:560px){#info p+p,.keys{display:none}#menu h1{font-size:52px}#info h2{font-size:24px}#cells button{min-height:52px}#tools{flex-direction:row;top:14px;right:156px;width:auto}}
+</style></head><body>
+<canvas id="gl" tabindex="0" aria-label="Race view"></canvas>
+<div id="hud" hidden>
+  <div id="stat" class="paper"><div><span>Position</span><b id="hPos">6/6</b></div><div><span>Lap</span><b id="hLap">1/2</b></div><div><span>Time</span><b id="hTime">0:00.0</b></div></div>
+  <canvas id="map" class="paper" width="264" height="264" aria-label="Track map"></canvas>
+  <div id="tools"><button id="bLab">Effects</button><button id="bPause">Pause</button></div>
+  <div id="spd" class="paper"><b id="hSpd">0</b><span>km/h</span><div id="bar"><i></i></div><small>Drift or jump for boost</small></div>
+  <div id="big" aria-live="polite"></div><div id="msg" class="paper" hidden></div>
+  <div id="touch"><div><button data-k="left">Left</button><button data-k="right">Right</button></div><div><button data-k="down">Brake</button><button data-k="boost">Boost</button></div></div>
+</div>
+<div id="lab" hidden>
+  <div id="split"><button id="knob" aria-label="Drag to compare effect off and on"><svg width="30" height="18" viewBox="0 0 30 18" fill="none" stroke="#16191b" stroke-width="3"><path d="M10 2 3 9l7 7M20 2l7 7-7 7"/></svg></button><span class="l">Off</span><span class="r">On</span></div>
+  <div id="labtop" class="row"><button id="bBack" class="go">Start racing</button><button id="bAll">Turn all off</button></div>
+  <div id="sheet" class="paper"><div id="cells"></div><div id="info"><div><h2 id="iT"></h2><p id="iD"></p><p id="iH"></p></div><div class="row"><button id="iTog"></button><button id="iCmp"></button></div></div></div>
+</div>
+<div id="menu" hidden>
+  <h1>Dune rally</h1>
+  <p id="lede">Race five buggies over the dunes, under the rock arch and through the oasis. Then open the effects lab to see how the desert is drawn.</p>
+  <div class="row"><button id="bRace" class="go big">Start race</button><button id="bLab2" class="big">Effects lab</button></div>
+  <div class="row" style="margin-top:16px"><span class="opt"><span>Laps</span><span class="seg" id="sLaps"></span></span><span class="opt"><span>Graphics</span><span class="seg" id="sQ"></span></span><span class="opt"><span>Sound</span><span class="seg" id="sSnd"></span></span></div>
+  <div class="keys"><span><b>W A S D</b>or arrows to drive</span><span><b>Space</b>drift</span><span><b>Shift</b>boost</span><span><b>R</b>reset</span><span><b>C</b>camera</span><span><b>P</b>pause</span><span><b>1 to 0</b>effects on or off</span></div>
+</div>
+<div id="res" hidden><div class="paper"><h2 id="rT"></h2><table><tbody id="rB"></tbody></table><div class="row"><button id="rAgain" class="go">Race again</button><button id="rLab">Effects lab</button></div></div></div>
+<div id="load"><b>Dune rally</b><span id="lTxt">Shaping the dunes</span><i id="lBar"></i></div>
+<script src="shaders.js"></script><script src="world.js"></script><script src="render.js"></script><script src="game.js"></script>
+</body></html>
