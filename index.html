@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Dune rally racer</title>
-<meta name="claude:search" content="A 3D desert buggy racing game that runs in the browser. Race five rivals over sand dunes, through a rock arch and an oasis ford, with drifting, jumps and boost. An effects lab shows ten real-time graphics techniques (procedural noise, normal maps, roughness, ambient occlusion, soft shadows, subsurface scattering, reflections, caustics, rim light, volumetric fog) with switches and a draggable before and after line. Also a WebGL shader demo or off-road kart racer.">
+<meta name="claude:search" content="A 3D desert buggy racing game that runs in the browser. Pick one of six buggies, each with its own special power (fire trail, sandstorm, wings, ghost, lightning, shield), and race over dunes, under a rock arch and through an oasis. An effects lab shows ten real-time graphics techniques (procedural noise, normal maps, roughness, ambient occlusion, soft shadows, subsurface scattering, reflections, caustics, rim light, volumetric fog) with switches and a draggable before and after line. Also a WebGL shader demo or off-road kart racer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700;800&family=Saira:wght@400;500;600&display=swap">
 <style>
@@ -33,12 +33,15 @@ button.go{background:var(--red);color:#fff;border-color:var(--red)}button.go:hov
 #tools{position:absolute;right:14px;top:154px;display:flex;flex-direction:column;gap:8px;width:132px}#tools button{font-size:16px;padding:0 8px}
 #spd{position:absolute;right:14px;bottom:14px;padding:10px 16px 12px;width:172px}
 #spd b{font:800 60px/.85 var(--d);font-variant-numeric:tabular-nums}#spd span{font-size:14px;margin-left:6px}
-#bar{height:12px;border:2px solid var(--ink);border-radius:3px;margin-top:8px;overflow:hidden}#bar i{display:block;height:100%;width:100%;background:var(--red);transform-origin:0 0}
+#karts{display:flex;flex-wrap:wrap;gap:8px}#karts button{display:flex;align-items:center;gap:8px;background:#1c0d0699;color:#fff;border-color:#fff8;padding:0 14px 0 10px}#karts i{width:18px;height:18px;border-radius:50%;border:2px solid #fff}#karts button[aria-pressed=true]{background:var(--paper);color:var(--ink);border-color:var(--paper)}#karts button[aria-pressed=true] i{border-color:var(--ink)}
+#garage p{margin:12px 0 18px;min-height:4.4em}#garage p b{display:block;font:800 28px/1.1 var(--d)}
+#pbox{margin-top:8px}#pbar i{background:var(--teal)}#pbox.ready .bar{box-shadow:0 0 0 3px #1fa3b0}#pbox.ready small{font-weight:600;color:var(--teal)}#tPow:not(.ready){opacity:.55}#tPow.ready{background:var(--teal);color:#fff}
+.bar{height:12px;border:2px solid var(--ink);border-radius:3px;margin-top:8px;overflow:hidden}#pbar{margin-top:0}#bar i{background:var(--red)}.bar i{display:block;height:100%;width:100%;transform-origin:0 0}
 #spd small{font-size:13px}
 #big{position:absolute;left:0;right:0;top:24%;text-align:center;font:800 clamp(56px,14vw,150px)/.9 var(--d);color:#fff;text-shadow:0 4px 30px #2008}
 #msg{position:absolute;left:50%;top:14%;transform:translateX(-50%);padding:8px 16px;font:700 19px/1.2 var(--d);text-align:center;max-width:calc(100% - 32px)}
 #touch{position:absolute;left:14px;right:14px;bottom:14px;display:none;justify-content:space-between;align-items:flex-end}
-#touch button{width:72px;height:72px;padding:0;background:#fbf7eec9;touch-action:none}#touch div{display:flex;gap:10px}
+#touch button{width:clamp(56px,16.5vw,76px);height:72px;font-size:16px;padding:0;background:#fbf7eec9;touch-action:none}#touch div{display:flex;gap:8px}
 body.touch #touch{display:flex}body.touch #spd{bottom:100px;width:auto;padding:6px 12px 8px}body.touch #spd b{font-size:38px}body.touch #spd small{display:none}
 /* lab */
 #lab{position:fixed;inset:0;pointer-events:none}
@@ -65,9 +68,9 @@ body.touch #touch{display:flex}body.touch #spd{bottom:100px;width:auto;padding:6
   <div id="stat" class="paper"><div><span>Position</span><b id="hPos">6/6</b></div><div><span>Lap</span><b id="hLap">1/2</b></div><div><span>Time</span><b id="hTime">0:00.0</b></div></div>
   <canvas id="map" class="paper" width="264" height="264" aria-label="Track map"></canvas>
   <div id="tools"><button id="bLab">Effects</button><button id="bPause">Pause</button></div>
-  <div id="spd" class="paper"><b id="hSpd">0</b><span>km/h</span><div id="bar"><i></i></div><small>Drift or jump for boost</small></div>
+  <div id="spd" class="paper"><b id="hSpd">0</b><span>km/h</span><div id="bar" class="bar"><i></i></div><small>Drift or jump for boost</small><div id="pbox"><div id="pbar" class="bar"><i></i></div><small id="pTxt"></small></div></div>
   <div id="big" aria-live="polite"></div><div id="msg" class="paper" hidden></div>
-  <div id="touch"><div><button data-k="left">Left</button><button data-k="right">Right</button></div><div><button data-k="down">Brake</button><button data-k="boost">Boost</button></div></div>
+  <div id="touch"><div><button data-k="left">Left</button><button data-k="right">Right</button></div><div><button data-k="down">Brake</button><button data-k="boost">Boost</button><button data-k="pow" id="tPow">Power</button></div></div>
 </div>
 <div id="lab" hidden>
   <div id="split"><button id="knob" aria-label="Drag to compare effect off and on"><svg width="30" height="18" viewBox="0 0 30 18" fill="none" stroke="#16191b" stroke-width="3"><path d="M10 2 3 9l7 7M20 2l7 7-7 7"/></svg></button><span class="l">Off</span><span class="r">On</span></div>
@@ -76,12 +79,13 @@ body.touch #touch{display:flex}body.touch #spd{bottom:100px;width:auto;padding:6
 </div>
 <div id="menu" hidden>
   <h1>Dune rally</h1>
-  <p id="lede">Race five buggies over the dunes, under the rock arch and through the oasis. Then open the effects lab to see how the desert is drawn.</p>
-  <div class="row"><button id="bRace" class="go big">Start race</button><button id="bLab2" class="big">Effects lab</button></div>
+  <p id="lede" hidden>Race paused.</p>
+  <div id="garage"><div id="karts" role="group" aria-label="Choose your buggy"></div><p><b id="kP"></b><span id="kT"></span></p></div>
+  <div class="row"><button id="bRace" class="go big">Start race</button><button id="bLab2" class="big">Effects lab</button><button id="bQuit" class="big" hidden>Change buggy</button></div>
   <div class="row" style="margin-top:16px"><span class="opt"><span>Laps</span><span class="seg" id="sLaps"></span></span><span class="opt"><span>Graphics</span><span class="seg" id="sQ"></span></span><span class="opt"><span>Sound</span><span class="seg" id="sSnd"></span></span></div>
-  <div class="keys"><span><b>W A S D</b>or arrows to drive</span><span><b>Space</b>drift</span><span><b>Shift</b>boost</span><span><b>R</b>reset</span><span><b>C</b>camera</span><span><b>P</b>pause</span><span><b>1 to 0</b>effects on or off</span></div>
+  <div class="keys"><span><b>W A S D</b>or arrows to drive</span><span><b>Space</b>drift</span><span><b>Shift</b>boost</span><span><b>E</b>special power</span><span><b>R</b>reset</span><span><b>C</b>camera</span><span><b>P</b>pause</span><span><b>1 to 0</b>effects on or off</span></div>
 </div>
-<div id="res" hidden><div class="paper"><h2 id="rT"></h2><table><tbody id="rB"></tbody></table><div class="row"><button id="rAgain" class="go">Race again</button><button id="rLab">Effects lab</button></div></div></div>
+<div id="res" hidden><div class="paper"><h2 id="rT"></h2><table><tbody id="rB"></tbody></table><div class="row"><button id="rAgain" class="go">Race again</button><button id="rGar">Change buggy</button><button id="rLab">Effects lab</button></div></div></div>
 <div id="load"><b>Dune rally</b><span id="lTxt">Shaping the dunes</span><i id="lBar"></i></div>
-<script src="shaders.js"></script><script src="world.js"></script><script src="render.js"></script><script src="game.js"></script>
+<script src="shaders.js"></script><script src="world.js"></script><script src="render.js"></script><script src="powers.js"></script><script src="game.js"></script>
 </body></html>

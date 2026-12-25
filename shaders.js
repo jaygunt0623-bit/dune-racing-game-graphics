@@ -72,6 +72,10 @@ vec3 water_light(vec3 P,vec3 N,float sh){
 }
 vec3 absorb(vec3 c,vec3 P){ return P.y<0. ? c*exp(P.y*vec3(.62,.16,.13)) : c; }
 
+// up to three glowing lights from buggy powers, so fire and lightning colour the sand
+uniform vec4 uPL[3]; uniform vec3 uPC[3];
+vec3 powerLight(vec3 P,vec3 N){ vec3 s=vec3(0.); for(int i=0;i<3;i++){ vec3 d=uPL[i].xyz-P; float q=dot(d,d),r=uPL[i].w; if(q<r*r){ float a=1.-q/(r*r); s+=uPC[i]*a*a*(.3+.7*max(dot(N,normalize(d)),0.))/(1.+q*.10); } } return s; }
+
 vec3 brdf(vec3 alb,float rough,float metal,vec3 N,vec3 V,float sh,float ao){
   vec3 H=normalize(uSun+V); float NL=max(dot(N,uSun),0.),NV=max(dot(N,V),.03),NH=max(dot(N,H),0.),VH=max(dot(V,H),0.);
   vec3 F0=mix(vec3(.04),alb,metal); float a=max(rough*rough,.004),a2=a*a,d=NH*NH*(a2-1.)+1.,k=a*.5;
@@ -182,6 +186,7 @@ void main(){
   c+=SUN*gl*.5*sh*fx(0);
   // [FX 9] fresnel rim, a gentle glow along dune crests
   c+=vec3(1.,.55,.26)*pow(1.-max(dot(N,V),0.),5.)*.42*fx(8)*(.3+.7*sh);
+  c+=alb*powerLight(vW,N);
   c+=alb*water_light(vW,N,sh); c=absorb(c,vW);
   o=vec4(haze(c,vW),1.);
 }`;
@@ -199,7 +204,7 @@ void main(){ vec3 p=aPos,n=aNor;
 SH.depthFS = HEAD + `out vec4 o; void main(){ o=vec4(1.); }`;
 
 SH.objFS = `
-in vec3 vW,vL,vN,vNL,vC,vM; out vec4 o; uniform mat4 uM; uniform float uGlow;
+in vec3 vW,vL,vN,vNL,vC,vM; out vec4 o; uniform mat4 uM; uniform float uGlow; uniform vec4 uAura; uniform float uGhost;
 vec4 tri(vec3 p,vec3 b,float l){ return texture(tDet,vec3(p.zy,l))*b.x+texture(tDet,vec3(p.xz,l))*b.y+texture(tDet,vec3(p.xy,l))*b.z; }
 void main(){
 #ifdef CLIP
@@ -243,7 +248,13 @@ void main(){
   float NV=max(dot(N,V),0.); float rim=pow(1.-NV,3.6);
   c+=mix(vec3(.60,.62,.66),vec3(1.,.66,.36),.5+.5*dot(-V,uSun))*rim*fx(8)*(thin?.15:(ty==1.?.45:.95))*(.45+.55*sh);
 
+  c+=alb*(1.-metal*.6)*powerLight(vW,N);
   c+=alb*water_light(vW,N,sh); c=absorb(c,vW);
+#ifdef GHOST
+  // buggy powers: a coloured glow round the outline, and a see-through version for ghosts and shields
+  float ra=pow(1.-NV,2.2); c+=uAura.rgb*uAura.a*(ra*1.3+.05);
+  if(uGhost>.5){ float band=.65+.35*sin(vW.y*17.-uTime*8.); o=vec4(haze(c,vW)*.07+uAura.rgb*uAura.a*(ra*.75+.02)*band,.07+.10*ra); return; }
+#endif
   o=vec4(haze(c,vW),1.);
 }`;
 
@@ -288,12 +299,25 @@ void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vQ=q; vC=aC; vR=aR
   vW=aP.xyz+(uRt*r.x+uUp*r.y)*aP.w; gl_Position=uVP*vec4(vW,1.); }`;
 SH.parFS = `
 in vec2 vQ; in vec4 vC; in vec3 vW; in float vR; out vec4 o;
-void main(){ float d=length(vQ); if(d>1.) discard; float n=texture(tDet,vec3(vQ*.13+vR,0.)).r, n2=texture(tDet,vec3(vQ*.4+vR*3.,0.)).r;
+void main(){ float d=length(vQ); if(d>1.) discard;
+  float kind=floor(vR*.5), seed=vR-kind*2.;                       // 0 dust, 1 flame, 2 spark, 3 leaf
+  if(kind>.5){ float nearC=smoothstep(.5,1.6,length(uCam-vW)), hz=exp(-length(uCam-vW)/330.);
+    if(kind<1.5){ float f=texture(tDet,vec3(vQ*vec2(.30,.20)+vec2(seed,seed*3.-uTime*.35),0.)).r, m=smoothstep(.82,.34,d+(f-.5)*2.6), a=m*vC.a*nearC; vec3 c=mix(vC.rgb*vec3(.8,.45,.4),vC.rgb*vec3(1.15,1.5,1.7),smoothstep(.55,.0,d+(f-.5)*2.)); o=vec4(c*a*hz,a*.62); return; }
+    if(kind<2.5){ float a=pow(1.-d,2.6)*vC.a*nearC; o=vec4(vC.rgb*a*hz,0.); return; }
+    float l=abs(vQ.y)-.44*(1.-vQ.x*vQ.x); if(l>0.) discard; float sh=fx(4)>.5?duneShadow(vW+vec3(0.,.4,0.)):1.; float a=vC.a*nearC;
+    vec3 c=vC.rgb*(1.-.35*smoothstep(.06,.0,abs(vQ.y)))*(SUN*.62*sh+AMB+powerLight(vW,vec3(0.,1.,0.))); o=vec4(haze(c,vW)*a,a); return; }
+  float n=texture(tDet,vec3(vQ*.13+vR,0.)).r, n2=texture(tDet,vec3(vQ*.4+vR*3.,0.)).r;
   float a=smoothstep(1.,.15,d+(n-.5)*1.1+(n2-.5)*.45)*vC.a;
   float gd=vW.y-max(texture(tGeo,vW.xz/W).w,-.05); a*=smoothstep(-.05,.55,gd)*smoothstep(1.2,4.,length(uCam-vW));
   if(a<.004) discard; vec3 V=normalize(uCam-vW); float sh=fx(4)>.5?duneShadow(vW+vec3(0.,.5,0.)):1.;
-  float fwd=pow(max(dot(-V,uSun),0.),4.); vec3 c=vC.rgb*(SUN*(.34+.25*n2+fwd*.5)*sh+AMB*.8);
+  float fwd=pow(max(dot(-V,uSun),0.),4.); vec3 c=vC.rgb*(SUN*(.34+.25*n2+fwd*.5)*sh+AMB*.8+powerLight(vW,vec3(0.,1.,0.))*.6);
   o=vec4(haze(c,vW)*a,a); }`;
+
+// ---------- glowing beams: lightning, wings, storm rings, burning tyre tracks ----------
+SH.beamVS = HEAD + `layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec4 aC; uniform mat4 uVP; uniform vec3 uCam; out vec2 vQ; out vec4 vC; out float vD;
+void main(){ float s=float(gl_VertexID&1)*2.-1.,e=float(gl_VertexID>>1); vec3 p=mix(aA.xyz,aB.xyz,e),d=aB.xyz-aA.xyz,v=p-uCam; vD=length(v); vec3 n=cross(d,v); n/=max(length(n),1e-5);
+  float w=max(mix(aA.w,aB.w,e),vD*.0011); vQ=vec2(s,e); vC=aC; gl_Position=uVP*vec4(p+n*s*w,1.); }`;
+SH.beamFS = HEAD + `in vec2 vQ; in vec4 vC; in float vD; out vec4 o; void main(){ float q=vQ.x*vQ.x, a=exp(-q*5.)*(1.-q)+.9*exp(-q*60.); o=vec4(vC.rgb*a*vC.a*exp(-vD/330.)*smoothstep(.4,1.5,vD),0.); }`;
 
 SH.stampVS = HEAD + `layout(location=0) in vec4 aP; out vec2 vQ; void main(){ vQ=aP.zw; gl_Position=vec4(aP.xy*2.-1.,0.,1.); }`;
 SH.stampFS = HEAD + `in vec2 vQ; out vec4 o; uniform float uK; void main(){ float a=smoothstep(1.,.55,abs(vQ.x)); float t=.72+.28*step(.5,fract(vQ.y*2.6+abs(vQ.x)*.45)); o=vec4(uK>0.?uK:a*t); }`;
