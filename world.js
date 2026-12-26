@@ -56,6 +56,8 @@ function buildTerrain() {
   // smooth height profile along the track, then blend the dunes down to it
   const T = TRACK, th = new Float32Array(T.n); for (let i = 0; i < T.n; i++) th[i] = H[(T.z[i] | 0) * N + (T.x[i] | 0)];
   for (let i = 0; i < T.n; i++) { let s = 0, w = 0; for (let k = -16; k <= 16; k++) { const g = Math.exp(-k * k / 60); s += g * Math.max(th[(i + k + T.n) % T.n], -.5); w += g; } T.h[i] = Math.max(s / w, -.46); }
+  // ease the crests that would throw a fast buggy off the road. The four real jumps come after this
+  for (let p = 0; p < 400; p++) { let n = 0; const o = T.h.slice(); for (let i = 0; i < T.n; i++) { const a = o[(i + T.n - 1) % T.n], b = o[(i + 1) % T.n], bend = (a + b - 2 * o[i]) / T.step ** 2 * 1700; if (bend < -17 || bend > 45) { n++; for (let k = -2; k <= 2; k++) { const j = (i + k + T.n) % T.n; T.h[j] = lerp(T.h[j], (o[(j + T.n - 1) % T.n] + o[(j + 1) % T.n]) / 2, .5); } } } if (!n) break; }
   for (const f of [.045, .235, .345, .90]) { const i0 = Math.round(f * T.n); for (let k = 0; k < 24; k++) { const b = k < 16 ? sstep(0, 1, k / 16) : 1 - sstep(0, 1, (k - 16) / 8); T.h[(i0 + k) % T.n] += b * 2.3; } }
   const near = new Float32Array(N * N).fill(1e9), idx = new Int16Array(N * N), R = 40;
   for (let i = 0; i < T.n; i++) for (let z = Math.max(0, T.z[i] - R | 0); z < T.z[i] + R; z++) for (let x = Math.max(0, T.x[i] - R | 0); x < T.x[i] + R; x++) { const d = (x - T.x[i]) ** 2 + (z - T.z[i]) ** 2, o = z * N + x; if (d < near[o]) { near[o] = d; idx[o] = i; } }
@@ -207,6 +209,12 @@ function buildProps() {
     const ru = () => g.mat([.12, .34, .36], .9, .5, 5, .8), ch = () => g.mat(C.chrome, .06, 1, 4, .8), pa = c => () => g.mat(c, .3, 0, 0, .8); drum(-2.6, -.5, ru); drum(-1.85, -.2, ch); drum(-2.3, .35, ru); drum(-1.1, -.55, pa(C.red)); drum(-3.4, -1.5, ru, 1); drum(-.95, .3, ch);
     for (const [a, b, s, t] of [[-4.6, .1, 1, 0], [-4.7, .15, .7, 1], [-5.5, -.7, .8, 0]]) { const q = P(a, b); g.at(q[0], q[1] + t, q[2], a * 3); g.mat([.34, .19, .09], .9, 0, 9); g.box(0, s / 2, 0, s, s, s, .02); g.mat([.24, .13, .06], .9, 0, 9); for (const y of [.06, .94]) for (const e of [1, -1]) { g.box(0, s * y, e * s * .5, s * 1.03, .1, .04, .1); g.box(e * s * .5, s * y, 0, .04, .1, s * 1.03, .1); } g.m = null; }
     const c = P(2.5, 7.5); g.at(c[0], c[1], c[2], .2); g.mat([.7, .7, .7], .3, .9, 4); for (const a of [-3.5, 3.5]) for (const b of [-2.2, 2.2]) g.tube([[a, -.3, b], [a, 3.1 + (b > 0 ? .7 : 0), b]], .05, 8); g.cloth((u, v) => [lerp(-3.7, 3.7, u), lerp(3.85, 3.05, v) - .35 * Math.sin(Math.PI * v), lerp(2.35, -2.35, v)], 14, 8, a => a % 2 ? C.cream : C.teal, (u, v) => .35 * Math.sin(v * Math.PI), 2); g.m = null; }
+  // rocks on the course: gardens of small ones to roll over, and boulders to steer round. Bends, jumps, water, arch and start stay clear
+  { const q = RNG(77), jump = [.045, .235, .345, .90].map(f => Math.round(f * T.n)), ok = i => i > 46 && i < T.n - 24 && T.h[i] > .9 && Math.abs(i - ai) > 16 && !jump.some(j => i > j - 6 && i < j + 46);
+    const pebble = (i, o) => { if (!ok(i)) return; const [x, z] = side(i, o), r = .15 + q() * .15; rock(x, z, r, .75, 1, null, false); STONES.add({ x, z, r, y: hAt(x, z) + r * .02 }); };
+    for (let i = 60; i < T.n - 40; i += 17 + q() * 14 | 0) { const p = q(); if (!ok(i)) continue;
+      if (p < .45) for (let k = 5 + q() * 6 | 0; k > 0; k--) pebble(i + (q() * 9 | 0), (q() - .5) * 13);
+      else if (p < .93 && Math.abs(T.k[i]) < .014) { const r = .75 + q() * .5, o = (q() < .5 ? 1 : -1) * (2.2 + q() * 3.6), [x, z] = side(i, o); rock(x, z, r, .85, 2); STONES.big.push({ i, lat: o, r, x, z }); for (let k = 0; k < 4; k++) pebble(i - 2 + (q() * 6 | 0), o + (q() - .5) * 5); } } }
   const parts = [...cells.values()].map(g => g.build());
   return { parts, col, flags, palms, arch: ai, ruins: showW, side, yawAt };
 }
