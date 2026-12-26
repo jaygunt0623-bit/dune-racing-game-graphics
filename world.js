@@ -97,6 +97,8 @@ function erode(H, rock) {
   // a light blur turns single drop paths into channels
   const out = new Float32Array(N * N); for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { let s = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += wet[at(x + i, z + j)] * (i || j ? 1 : 3); out[z * N + x] = 1 - Math.exp(-s / 11 * .42); } return out;
 }
+// [FX 19] boulders, crates and columns hide part of the sky from the ground beside them. Each is treated as a ball, and the result is stored with the heights
+function rockShade(both, col) { for (const [x, z, r] of col) { const c = r * .5, R = Math.ceil(r * 3 + 1.5); for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { const X = Math.round(x) + i, Z = Math.round(z) + j, D = Math.max(Math.hypot(X - x, Z - z), r * .7), o = ((Z & N - 1) * N + (X & N - 1)) * 4 + 3, k = Math.min(.8, 1.5 * c * r * r / Math.hypot(D, c) ** 3); both[o] = 1 - (1 - both[o]) * (1 - k); } } }
 let HM; // height lookup, same bilinear rule as the vertex shader
 function hAt(x, z) { const X = Math.floor(x), Z = Math.floor(z), u = x - X, v = z - Z, a = X & 1023, b = X + 1 & 1023, c = (Z & 1023) * N, d = (Z + 1 & 1023) * N; return lerp(lerp(HM[c + a], HM[c + b], u), lerp(HM[d + a], HM[d + b], u), v); }
 
@@ -196,6 +198,17 @@ function buildProps() {
     for (let i = 60; i < T.n - 40; i += 17 + q() * 14 | 0) { const p = q(); if (!ok(i)) continue;
       if (p < .45) for (let k = 5 + q() * 6 | 0; k > 0; k--) pebble(i + (q() * 9 | 0), (q() - .5) * 13);
       else if (p < .93 && Math.abs(T.k[i]) < .014) { const r = .75 + q() * .5, o = (q() < .5 ? 1 : -1) * (2.2 + q() * 3.6), [x, z] = side(i, o); rock(x, z, r, .85, 2); STONES.big.push({ i, lat: o, r, x, z }); for (let k = 0; k < 4; k++) pebble(i - 2 + (q() * 6 | 0), o + (q() - .5) * 5); } } }
+  // a camp in the shade of a dune, where lamps and occlusion are easy to see: flat ground, far from the track, and the sun well hidden
+  let camp = null; { const q = RNG(5), l = Math.hypot(SUN[0], SUN[2]), s = [SUN[0] / l, SUN[2] / l], up = SUN[1] / l; let bs = -1e9;
+    for (let i = 0; i < 9000; i++) { const x = q() * N, z = q() * N, y = hAt(x, z); if (y < 1.2 || Math.hypot(x - CANYON.x, z - CANYON.z) < CANYON.r + 30 || Math.hypot(x - SALT.x, z - SALT.z) < SALT.r + 20 || Math.hypot(x - PAD.x, z - PAD.z) < 60) continue;
+      let rough = 0; for (let a = 0; a < 12; a++) for (const r of [3, 6]) rough += Math.abs(hAt(x + r * Math.cos(a / 12 * 6.283), z + r * Math.sin(a / 12 * 6.283)) - y); if (rough > 9) continue;
+      let deep = 9; for (const [a, b] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]) { const h = hAt(x + a, z + b); let m = -9; for (let t = 5; t < 150; t += 5) m = Math.max(m, hAt(x + a + s[0] * t, z + b + s[1] * t) - h - t * up); deep = Math.min(deep, m); }
+      const v = Math.min(deep, 3) * 3 - rough; if (deep > .9 && v > bs && trackDist(x, z) > T.half + 16) { bs = v; camp = { x, z, s }; } }
+    if (camp) { const at = (a, b, f) => { const x = camp.x + a, z = camp.z + b, g = cell(x, z); f(g, x, hAt(x, z), z); g.m = null; }, X = s[0], Z = s[1], put = (r, f, h) => { const k = Math.atan2(Z, X) + f; at(Math.cos(k) * r, Math.sin(k) * r, h); };
+      for (let i = 0; i < 7; i++) put(4.9, .5 + i * .17, (g, x, y, z) => { g.at(x, y, z, i); g.mat(C.bark, .9, 0, 9); g.box(0, .45, 0, .11, 1.7 + (i % 3) * .12, .11, .1); });
+      for (const [r, f, S, w] of [[4.6, -.55, .95, .3], [4.5, -.80, .7, 1.1]]) put(r, f, (g, x, y, z) => { g.at(x, y, z, w); g.mat([.34, .19, .09], .9, 0, 9); g.box(0, S / 2 - .03, 0, S, S, S, .02); g.mat([.24, .13, .06], .9, 0, 9); for (const h of [.05, .92]) for (const e of [1, -1]) { g.box(0, S * h, e * S * .5, S * 1.03, .1, .04, .1); g.box(e * S * .5, S * h, 0, .04, .1, S * 1.03, .1); } g.m = null; col.push([x, z, S * .6]); });
+      for (const [r, f, c, m, t] of [[4.4, 2.7, C.chrome, 1, 4], [4.7, 2.9, C.teal, 0, 0]]) put(r, f, (g, x, y, z) => { g.at(x, y - .03, z, f); g.mat(c, m ? .06 : .3, m, t, .8); g.lathe([0, 0, 0], [[0, .02], [.27, .02], [.31, .03], [.30, .06], [.30, .29], [.32, .31], [.30, .33], [.30, .58], [.32, .60], [.30, .62], [.30, .85], [.31, .88], [.27, .885], [0, .885]], 28); g.m = null; col.push([x, z, .4]); });
+      put(5.0, -2.5, (g, x, y, z) => rock(x, z, .85, .8, 2)); } }
   const parts = [...cells.values()].map(g => g.build());
-  return { parts, col, flags, palms, arch: ai, ruins: showW, side, yawAt };
+  return { parts, col, flags, palms, arch: ai, ruins: showW, side, yawAt, camp };
 }

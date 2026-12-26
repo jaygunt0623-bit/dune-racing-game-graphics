@@ -1,4 +1,4 @@
-// All GPU programs. The eighteen effects are tagged [FX 1] ... [FX 18] so you can find each one.
+// All GPU programs. The twenty effects are tagged [FX 1] ... [FX 20] so you can find each one.
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2DShadow;
 `;
@@ -7,7 +7,7 @@ precision highp float; precision highp int; precision highp sampler2DArray; prec
 const COMMON = `
 const float W=1024.;
 uniform vec3 uSun,uCam; uniform float uTime;
-uniform float uFX[18]; uniform int uSplitI; uniform float uSplitX;
+uniform float uFX[20]; uniform int uSplitI; uniform float uSplitX;
 uniform sampler2D tGeo,tMat,tShD; uniform sampler2DArray tDet; uniform sampler2DShadow tShC;
 uniform mat4 uShVP; uniform float uShR; uniform vec3 uLakeP;
 const vec3 SUN=vec3(1.,.73,.44)*4.3;
@@ -102,6 +102,35 @@ vec3 absorb(vec3 c,vec3 P){ return P.y<0. ? c*exp(P.y*vec3(.62,.16,.13)) : c; }
 // up to three glowing lights from buggy powers, so fire and lightning colour the sand
 uniform vec4 uPL[3]; uniform vec3 uPC[3];
 vec3 powerLight(vec3 P,vec3 N){ vec3 s=vec3(0.); for(int i=0;i<3;i++){ vec3 d=uPL[i].xyz-P; float q=dot(d,d),r=uPL[i].w; if(q<r*r){ float a=1.-q/(r*r); s+=uPC[i]*a*a*(.3+.7*max(dot(N,normalize(d)),0.))/(1.+q*.10); } } return s; }
+
+// [FX 19] 3-D occlusion: a block of 40 x 26 x 56 cells rides along with every car. Each cell knows how much of the sky the car hides
+// from there, and on which side. Unlike effect 4 it needs nothing on screen, so it holds under the car and out of view.
+// [FX 20] positional shadows: a light with a place in the world sees the scene from there. What it cannot see is in shadow.
+uniform vec4 uHL; uniform vec3 uHC; uniform mat4 uHM; vec3 gShine=vec3(0.);              // headlights: place and reach, colour, view; and the glints lamps make
+#if defined(ENVMAP) || defined(CLIP)
+float occlude(vec3 P,vec3 N){ return 1.; }
+float lampShadow(int i,vec3 P,vec3 N){ return 1.; }
+float headShadow(vec3 P,vec3 N){ return 1.; }
+#else
+uniform highp sampler3D tOcc; uniform mat4 uOM[4]; uniform int uON; uniform highp sampler2DArrayShadow tLamp;
+const vec3 OLO=vec3(-2.6,-.4,-3.7), OHI=vec3(2.6,2.9,3.6);
+float occlude(vec3 P,vec3 N){ if(fx(18)<.5) return 1.; float v=1.;
+  for(int i=0;i<uON;i++){ vec3 q=(uOM[i]*vec4(P,1.)).xyz, n=mat3(uOM[i])*N, t=(q+n*.11-OLO)/(OHI-OLO), e=min(t,1.-t); float m=min(e.x,min(e.y,e.z)); if(m<=0.) continue;
+    vec4 o=texture(tOcc,t); v*=1.-clamp(o.a+dot(o.rgb-.5,n),0.,1.)*smoothstep(0.,.16,m)*.96; }
+  return pow(v,1.7); }   // a little steeper than life, so the soft edge that shows beside the car is easy to see
+float lampTaps(vec2 uv,float layer,float z,float wide){ float a=ign(gl_FragCoord.xy)*6.2832,s=0.;
+  for(int i=0;i<LAMP_N;i++){ float r=sqrt((float(i)+.5)/float(LAMP_N)),b=a+float(i)*2.39996; s+=texture(tLamp,vec4(uv+vec2(cos(b),sin(b))*r*wide,layer,z)); } return s/float(LAMP_N); }
+// lamps look down into a disc: straight below is the middle, the horizon a ring, and it reaches a little above that
+float lampShadow(int i,vec3 P,vec3 N){ vec3 q=P+N*.05-uPL[i].xyz; float l=length(q); q/=l; if(q.y>.48) return 1.;
+  return mix(lampTaps(q.xz/(1.-q.y)/FOLD*.5+.5,float(i+1),l/uPL[i].w-.004,.004+.010*l/uPL[i].w),1.,smoothstep(.25,.48,q.y)); }
+float headShadow(vec3 P,vec3 N){ vec4 q=uHM*vec4(P+N*.05,1.); vec3 s=q.xyz/q.w*.5+.5; return lampTaps(s.xy,0.,s.z-.00006,.0035); }
+#endif
+vec3 lampLight(vec3 P,vec3 N,vec3 V){ vec3 s=vec3(0.); float on=fx(19);
+  for(int i=0;i<3;i++){ vec3 d=uPL[i].xyz-P; float q=dot(d,d),r=uPL[i].w; if(q>=r*r) continue; d=normalize(d); float a=1.-q/(r*r),nl=max(dot(N,d),0.),k=on>.5?lampShadow(i,P,N):1.; vec3 c=uPC[i]*a*a/(1.+q*.10);
+    s+=c*(.10+(.20+.70*nl)*k); gShine+=c*k*step(.001,nl)*pow(max(dot(N,normalize(d+V)),0.),240.)*9.; }
+  if(uHL.w>0.){ vec4 q=uHM*vec4(P,1.); if(q.w>.3){ vec2 n=q.xy/q.w; vec3 d=uHL.xyz-P; float l=length(d),k=smoothstep(1.,.2,length(n*vec2(1.,1.5)))*smoothstep(uHL.w,uHL.w*.3,l)/(1.+l*l*.004);
+    if(k>.003) s+=uHC*k*(.34+.66*max(dot(N,d/l),0.))*(on>.5?headShadow(P,N):1.); } }
+  return s; }
 
 vec3 brdf(vec3 alb,float rough,float metal,vec3 N,vec3 V,float sh,float ao){
   vec3 H=normalize(uSun+V); float NL=max(dot(N,uSun),0.),NV=max(dot(N,V),.03),NH=max(dot(N,H),0.),VH=max(dot(V,H),0.);
@@ -217,19 +246,20 @@ void main(){
   if(max(q.x,q.y)<uTrk.z*.5-1.5){ float e=.11; vec2 t=w/uTrk.z; rut=texture(tTrk,t).r;
     vec2 gt=vec2(texture(tTrk,t+vec2(e/uTrk.z,0.)).r-rut,texture(tTrk,t+vec2(0.,e/uTrk.z)).r-rut); gg-=gt*1.1*(1.-ck*.6); alb*=1.-rut*.26; }
   gg*=fx(1);
-  N=normalize(N-vec3(gg.x,gg.x*N.x+gg.y*N.z,gg.y)*.62);
+  vec3 Nm=N; N=normalize(N-vec3(gg.x,gg.x*N.x+gg.y*N.z,gg.y)*.62);
 
   // [FX 3] roughness: dry sand is matte, wet sand and salt crust shine
   float ro=mix(.92,.62,ck); ro=mix(ro,.80-.25*nC.r,rk); ro=mix(ro,.16+.35*nC.g,wet*(1.-rk*.5)); ro=mix(.75,ro,fx(2));
   alb*=mix(1.,.52,wet);
   float sh=shadow(vW,N);
-  vec3 c=brdf(alb,ro,0.,N,V,sh,mix(1.,ao,fx(3)));
+  float o3=occlude(vW,Nm)*(1.-mix(mix(h0.a,h1.a,hf.x),mix(h2.a,h3.a,hf.x),hf.y)*fx(18));
+  vec3 c=brdf(alb,ro,0.,N,V,sh,mix(1.,ao,fx(3))*o3);
   // sun glitter on individual grains
   float gl=step(.93,texture(tDet,vec3(w/.41+V.xz*.25,0.)).b)*pow(max(dot(N,normalize(uSun+V)),0.),10.)*near*(1.-tr)*(1.-rk);
   c+=SUN*gl*.5*sh*fx(0);
   // [FX 9] fresnel rim, a gentle glow along dune crests
   c+=vec3(1.,.55,.26)*pow(1.-max(dot(N,V),0.),5.)*.42*fx(8)*(.3+.7*sh);
-  c+=alb*powerLight(vW,N);
+  c+=alb*lampLight(vW,N,V);
   c+=alb*water_light(vW,N,sh); c=absorb(c,vW);
   if(uRings>.5){ float l=log2(vL); vec3 k=l<.5?vec3(.95,.25,.18):l<1.5?vec3(1.,.62,.12):l<2.5?vec3(.35,.75,.30):l<3.5?vec3(.15,.60,.75):vec3(.50,.36,.80); vec2 q=abs(fract(w/vL-.5)-.5)/max(fwidth(w/vL),1e-4); float ln=1.-min(min(q.x,q.y),1.); c=mix(c,k*(.25+1.1*dot(c,vec3(.33))),.80)*(1.-.75*ln*smoothstep(1.5,.4,max(fwidth(w.x/vL),fwidth(w.y/vL)))); }
   o=vec4(haze(c,vW),1.);
@@ -325,9 +355,11 @@ void main(){
   vec3 Ng=N; N=normalize(N-g*st*fx(1)*exp(-dist/(ty==1.?240.:60.)));
 
   float sh=shadow(vW,Ng);
-  vec3 c=brdf(alb,rough,metal,N,V,sh,1.);
+  // near the ground the lower half of the view is blocked, so the foot of a crate or a wheel goes darker
+  float o3=thin?1.:occlude(vW,Ng)*mix(1.,.45+.55*smoothstep(-.05,.75,vW.y-texture(tGeo,vW.xz/W).w),fx(18)*(1.-max(Ng.y,0.)));
+  vec3 c=brdf(alb,rough,metal,N,V,sh,o3);
   // clear coat: a second, mirror smooth layer over the paint, glass and lamps
-  if(coat>0.){ float cn=max(dot(N,V),0.), F=.13+.87*pow(1.-cn,4.), k=mix(.35,1.,fx(2)); vec3 H=normalize(uSun+V); c=c*(1.-F*coat*.6)+(envR(reflect(-V,N),.03)*mix(.25+.75*max(sh,.35),1.,fx(11))+SUN*sh*pow(max(dot(N,H),0.),700.)*22.)*min(F*coat,1.)*k; }
+  if(coat>0.){ float cn=max(dot(N,V),0.), F=.13+.87*pow(1.-cn,4.), k=mix(.35,1.,fx(2)); vec3 H=normalize(uSun+V); c=c*(1.-F*coat*.6)+(envR(reflect(-V,N),.03)*mix(.25+.75*max(sh,.35),1.,fx(11))*(.35+.65*o3)+SUN*sh*pow(max(dot(N,H),0.),700.)*22.)*min(F*coat,1.)*k; }
   c+=lampG;
 
   // [FX 6] subsurface scattering: sunlight that enters the far side and glows out of the near side
@@ -339,7 +371,7 @@ void main(){
   float NV=max(dot(N,V),0.); float rim=pow(1.-NV,3.6);
   c+=mix(vec3(.60,.62,.66),vec3(1.,.66,.36),.5+.5*dot(-V,uSun))*rim*fx(8)*(thin?.15:(ty==1.?.45:ty==3.?.22:.95))*(.45+.55*sh);
 
-  c+=alb*(1.-metal*.6)*powerLight(vW,N);
+  c+=alb*(1.-metal*.6)*lampLight(vW,N,V); c+=gShine*max(coat*.8,(1.-rough)*.5);
   c+=alb*water_light(vW,N,sh); c=absorb(c,vW);
 #ifdef GHOST
   // buggy powers: a coloured glow round the outline, and a see-through version for ghosts and shields
@@ -518,3 +550,17 @@ void main(){ vec4 m=texture(tA,vUV); float a=texture(tA,vUV+vec2(-1,-1)*uPx).a,b
 const FOLDED = `uniform vec3 uEP; vec4 foldP(vec3 p){ vec3 q=p-uEP; float l=length(q); q/=max(l,1e-3); return vec4(q.xz/(1.+max(q.y,-.8))/1.75,q.y<-.70?2.:l/1400.-1.,1.); }\n`;
 SH.terES = SH.terVS.replace('void main(){', FOLDED + 'void main(){').replace('uVP*vec4(vW,1.)', 'foldP(vW)');
 SH.objES = SH.objVS.replace('void main(){', FOLDED + 'void main(){').replace('gl_Position=uVP*w', 'gl_Position=foldP(vW)');
+
+// [FX 20] what a lamp sees, folded into a disc with straight down in the middle. Depth is the distance to the lamp.
+SH.lampVS = SH.objVS.replace('void main(){', 'uniform vec4 uLP;\nvoid main(){').replace('gl_Position=uVP*w', 'vec3 q=vW-uLP.xyz; float l=length(q); q/=max(l,1e-3); gl_Position=vec4(q.xz/(1.-min(q.y,.8))/1.75,q.y>.68?2.:l/uLP.w*2.-1.,1.)');
+SH.lampFS = HEAD + `in vec3 vW; uniform vec4 uLP; uniform float uES; out vec4 o;
+void main(){ vec3 q=vW-uLP.xyz; float l=length(q); q/=l; if(q.y>.66) discard; vec2 e=q.xz/(1.-q.y)/1.75*.5+.5-gl_FragCoord.xy/uES; if(dot(e,e)>.004) discard; gl_FragDepth=min(l/uLP.w,1.); o=vec4(1.); }`;
+// [FX 19] bake once at load: from every cell look in 48 directions and ask the distance field whether the car is in the way
+SH.occFS = HEAD + `in vec2 vUV; out vec4 o; uniform highp sampler3D tSdf; uniform float uZ; const vec3 LO=vec3(-2.6,-.4,-3.7), HI=vec3(2.6,2.9,3.6);
+float D(vec3 p){ return textureLod(tSdf,(p-LO)/(HI-LO),0.).r; }
+void main(){ vec3 p=mix(LO,HI,vec3(vUV,uZ)); float d=D(p); const vec2 e=vec2(.13,0.);
+  if(d<.05){ vec3 g=vec3(D(p+e.xyy)-D(p-e.xyy),D(p+e.yxy)-D(p-e.yxy),D(p+e.yyx)-D(p-e.yyx)); p+=g/max(length(g),1e-3)*(.05-d); }   // cells inside the metal speak for the skin nearest to them
+  float m=0.; vec3 v=vec3(0.);
+  for(int i=0;i<48;i++){ float y=1.-(float(i)+.5)/24., a=float(i)*2.39996, r=sqrt(1.-y*y); vec3 w=vec3(cos(a)*r,y,sin(a)*r); float s=1.,t=.12;
+    for(int k=0;k<8;k++){ s=min(s,.5+D(p+w*t)/(t*.45)); t*=1.52; } float b=1.-clamp(s,0.,1.); m+=b; v+=w*b; }
+  m/=48.; v/=48.; o=vec4(clamp(v*2.+.5,0.,1.),m); }`;
