@@ -205,8 +205,44 @@ void main(){ vec3 p=aPos,n=aNor; sway(p,n); vL=p; vNL=n; vec4 w=uM*vec4(p,1.); v
 SH.depthFS = HEAD + `out vec4 o; void main(){ o=vec4(1.); }`;
 
 SH.objFS = `
-in vec3 vW,vL,vN,vNL,vC,vM; out vec4 o; uniform mat4 uM; uniform float uGlow; uniform vec4 uAura; uniform float uGhost;
+in vec3 vW,vL,vN,vNL,vC,vM; out vec4 o; uniform mat4 uM; uniform float uGlow; uniform vec4 uAura; uniform float uGhost; uniform vec3 uC2; uniform float uBrk;
 vec4 tri(vec3 p,vec3 b,float l){ return texture(tDet,vec3(p.zy,l))*b.x+texture(tDet,vec3(p.xz,l))*b.y+texture(tDet,vec3(p.xy,l))*b.z; }
+// ---------- car paint: draws the panels, glass, lamps and livery on the smooth body ----------
+float ring(vec2 p,float r){ return length(p)-r; }
+float bx(vec2 p,vec2 c,vec2 b,float r){ vec2 q=abs(p-c)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
+float ed(float d,float px){ return clamp(.5-d/px,0.,1.); }                      // 1 inside, 0 outside, one pixel of blend
+float gapL(float d,float px){ return clamp((.0045-abs(d))/px+.5,0.,1.)*min(1.,.0045*3./px); }
+void carPaint(vec3 p,vec3 n,float px,out vec3 alb,out float rough,out float metal,out float coat,out vec3 glow){
+  float x=abs(p.x), side=smoothstep(.45,.65,abs(n.x)); alb=vC; rough=.34; metal=.30; coat=1.; glow=vec3(0.);
+  // livery: a sweep along the flank and twin stripes over the top
+  float sw=p.y-(.70+.16*p.z+.10*sin(p.z*1.6)); alb=mix(alb,uC2,side*ed(abs(sw)-.055,px)); alb=mix(alb,uC2*.55,side*ed(abs(sw+.095)-.014,px));
+  float topf=smoothstep(.35,.6,n.y); alb=mix(alb,uC2,topf*max(ed(abs(x-.20)-.085,px),ed(abs(x-.325)-.010,px)));
+  float disc=ring(vec2(p.z-.32,p.y-.80),.165); alb=mix(alb,vec3(.90,.86,.78),side*ed(disc,px)); 
+  // gaps between panels
+  float g=0.; vec2 s=p.zy; float door=bx(s,vec2(.26,.86),vec2(.50,.34),.09); g=max(g,side*gapL(door,px)*step(p.y,1.07));
+  if(n.y>.35){ g=max(g,gapL(bx(vec2(x,p.z),vec2(0.,1.48),vec2(.60,.50),.10),px)*step(.9,p.z)); g=max(g,gapL(bx(vec2(x,p.z),vec2(0.,-1.62),vec2(.58,.24),.06),px)*step(p.z,-1.)); }
+  g=max(g,side*gapL(length(vec2(p.z+.98,p.y-1.02))-.065,px)*step(.5,p.x));                     // fuel cap
+  float hd=bx(s,vec2(-.06,.99),vec2(.075,.014),.012); alb=mix(alb,vec3(.03),side*ed(hd,px));     // door handle
+  alb*=1.-g*.92; coat*=1.-g; rough=mix(rough,.8,g);
+  // black plastic: sills, bumpers and inside the arches
+  float bl=ed(p.y-.555-.13*smoothstep(-1.80,-1.86,p.z)-.05*smoothstep(1.7,2.,p.z),px); bl=max(bl,ed(length(vec2(p.z-1.42,p.y-.55))-.640,px)*step(.45,x)); bl=max(bl,ed(length(vec2(p.z+1.22,p.y-.62))-.710,px)*step(.45,x));
+  bl=max(bl,ed(bx(s,vec2(-.30-.35*(p.y-.9),.92),vec2(.10,.13),.04)+.004,px)*side); bl=max(bl,step(1.93,p.z)*ed(bx(vec2(x,p.y),vec2(0.,.68),vec2(.47,.085),.03),px));
+  float roofIn=ed(bx(vec2(x,p.y),vec2(0.,1.765),vec2(.14,.022),.012),px)*step(.4,n.z)*step(1.70,p.y); bl=max(bl,roofIn);
+  bl=max(bl,topf*ed(bx(vec2(x,p.z),vec2(.42,1.42),vec2(.05,.16),.03),px)*step(.25,fract(p.z*16.)));  // bonnet vents
+  alb=mix(alb,vec3(.022),bl); rough=mix(rough,.62,bl); metal*=1.-bl; coat*=1.-bl;
+  if(p.z>1.93&&x<.45&&abs(p.y-.68)<.075){ vec2 q=abs(fract(vec2(p.x*22.+floor(p.y*24.)*.5,p.y*24.))-.5); alb=mix(vec3(.10),vec3(.004),step(max(q.x,q.y),.36)); }
+  // glass. The side window follows the roof line and is split by the door pillar
+  float sl=(p.y-1.12)*.75; float win=max(max(1.125-p.y,p.y-1.555),max(p.z-(.80-sl*1.25),-.92+sl*1.1-p.z)); win=max(win,-(abs(p.z+.24)-.026)); float gls=smoothstep(.55,.62,abs(n.x))*step(1.1,p.y)*ed(win,px);
+  float ws=max(max(1.135-p.y,p.y-1.615),x-(.70-(p.y-1.1)*.30)); if(n.z>.30&&p.z>.1&&n.y<.93&&p.y<1.66) gls=max(gls,ed(ws,px));
+  float rw=max(max(1.24-p.y,p.y-1.58),x-(.60-(p.y-1.2)*.30)); if(n.z<-.15&&p.y>1.18) gls=max(gls,ed(rw,px));
+  float seal=0.; if(n.z>.30&&p.z>.1&&n.y<.93&&p.y<1.66) seal=ed(ws-.022,px); seal=max(seal,smoothstep(.55,.62,abs(n.x))*step(1.09,p.y)*ed(win-.018,px)); alb=mix(alb,vec3(.012),seal*(1.-gls)); coat*=1.-seal*(1.-gls)*.8;
+  alb=mix(alb,vec3(.010,.013,.015),gls); rough=mix(rough,.05,gls); metal*=1.-gls; coat=mix(coat,1.6,gls);
+  // lamps
+  if(p.z>1.45&&n.z>.05){ vec2 q=vec2(x,p.y-.10*(x-.6)); float hs=bx(q,vec2(.655,.865),vec2(.155,.050),.03); float in_=ed(hs,px); alb=mix(alb,vec3(.02),in_); rough=mix(rough,.06,in_); metal*=1.-in_; coat=mix(coat,1.4,in_);
+    float dr=max(abs(q.y-.822)-.0065,abs(q.x-.655)-.14); float pr=min(ring(q-vec2(.60,.872),.027),ring(q-vec2(.70,.872),.027)); glow+=vec3(1.,.95,.85)*(ed(dr,px)*3.5+ed(pr,px)*7.); }
+  if(p.z<-1.70&&n.z<-.3){ vec2 q=vec2(x,p.y); float tl=bx(q,vec2(.40,1.005),vec2(.36,.040),.02), in_=ed(tl,px); alb=mix(alb,vec3(.05,.004,.004),in_); rough=mix(rough,.08,in_); metal*=1.-in_;
+    glow+=vec3(1.,.035,.015)*in_*(ed(abs(q.y-1.005)-.010,px)*(1.2+5.*uBrk)+smoothstep(.40,.72,x)*(.25+5.*uBrk)); }
+}
 void main(){
 #ifdef CLIP
   if(vW.y<-.06) discard;
@@ -228,17 +264,24 @@ void main(){
     alb=mix(alb,vec3(.56,.32,.16),dust*.75*(1.-step(20.,vL.y))); alb=mix(alb,vec3(.20,.085,.04),chip); r=mix(rough,.85,clamp(dust+chip,0.,1.)); }
   else if(ty==4.){ r=rough+smoothstep(.5,.8,n1.g)*.16+n2.r*.04; }
   else if(ty==3.){ alb=mix(alb,vec3(.30,.15,.07),smoothstep(.45,.85,n1.r+n2.g*.3)*.30); r=.9-.15*n2.r; }
-  else { alb*=.72+.56*n2.r; }
+  float coat=0.; vec3 lampG=vec3(0.);
+  if(ty==10.){ vec3 A; float R1,M1; carPaint(vL,NL,max(length(fwidth(vL)),1e-4)*.8,A,R1,M1,coat,lampG); pl=A; alb=A; r=R1; mt=M1;
+    float dust=smoothstep(.95,.42,vL.y+(n1.r-.5)*.55)*.62+smoothstep(.58,.85,n1.g)*.10+smoothstep(.6,.95,NL.y)*n2.g*.08; dust*=clamp(1.-dot(lampG,vec3(.1)),0.,1.);
+    alb=mix(alb,vec3(.50,.28,.14),dust); r=mix(r,.85,dust); mt*=1.-dust; coat*=1.-dust*.92; }
+  else if(ty!=0.&&ty!=1.&&ty!=3.&&ty!=4.&&ty!=5.) alb*=.72+.56*n2.r;
   alb=mix(pl,alb,fx(0)); rough=mix(.55,clamp(r,.04,1.),fx(2)); metal=mix(ty==5.?.0:metal*.35,mt,fx(2));
 
   // [FX 2] normal mapping, projected from three sides so no UVs are needed
-  float lay=ty==1.?3.:(ty==5.?3.:4.), sc=ty==1.?.16:(ty==5.?1.3:(ty==2.?2.:.8)), st=ty==1.?1.15:(ty==5.?.26:(ty==0.?.10:(ty==4.?.045:.22)));
+  float lay=ty==1.?3.:(ty==5.?3.:4.), sc=ty==1.?.16:(ty==5.?1.3:(ty==2.?2.:.8)), st=ty==1.?1.15:(ty==5.?.26:(ty==0.||ty==10.?.05*step(ty,1.):(ty==4.?.045:.22)));
   vec3 q=vL*sc; vec2 gx=texture(tDet,vec3(q.zy,lay)).rg*2.-1., gy=texture(tDet,vec3(q.xz,lay)).rg*2.-1., gz=texture(tDet,vec3(q.xy,lay)).rg*2.-1.;
   vec3 g=b.x*vec3(0.,gx.y,gx.x)+b.y*vec3(gy.x,0.,gy.y)+b.z*vec3(gz.x,gz.y,0.); g=mat3(uM)*g; g-=N*dot(g,N);
   vec3 Ng=N; N=normalize(N-g*st*fx(1)*exp(-dist/(ty==1.?240.:60.)));
 
   float sh=shadow(vW,Ng);
   vec3 c=brdf(alb,rough,metal,N,V,sh,1.);
+  // clear coat: a second, mirror smooth layer over the paint, glass and lamps
+  if(coat>0.){ float cn=max(dot(N,V),0.), F=.045+.955*pow(1.-cn,5.), k=mix(.35,1.,fx(2)); vec3 H=normalize(uSun+V); c=c*(1.-F*coat*.6)+(env(reflect(-V,N),.03)*(.25+.75*max(sh,.35))+SUN*sh*pow(max(dot(N,H),0.),700.)*22.)*min(F*coat,1.)*k; }
+  c+=lampG;
 
   // [FX 6] subsurface scattering: sunlight that enters the far side and glows out of the near side
   if(thin){ float back=max(dot(-N,uSun),0.), fwd=pow(max(dot(-V,uSun),0.),5.); float thick=.75+.5*n2.r;
@@ -247,7 +290,7 @@ void main(){
 
   // [FX 9] fresnel rim light: brightest where the surface turns away from you
   float NV=max(dot(N,V),0.); float rim=pow(1.-NV,3.6);
-  c+=mix(vec3(.60,.62,.66),vec3(1.,.66,.36),.5+.5*dot(-V,uSun))*rim*fx(8)*(thin?.15:(ty==1.?.45:.95))*(.45+.55*sh);
+  c+=mix(vec3(.60,.62,.66),vec3(1.,.66,.36),.5+.5*dot(-V,uSun))*rim*fx(8)*(thin?.15:(ty==1.?.45:ty==3.?.22:.95))*(.45+.55*sh);
 
   c+=alb*(1.-metal*.6)*powerLight(vW,N);
   c+=alb*water_light(vW,N,sh); c=absorb(c,vW);

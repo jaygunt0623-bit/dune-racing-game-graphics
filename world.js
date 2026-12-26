@@ -102,59 +102,21 @@ class Geo {
   ball(x, y, z, r, n = 14, sy = 1) { this.lathe([x, y, z], Array.from({ length: n / 2 + 1 }, (_, i) => { const a = i / (n / 2) * Math.PI; return [i % (n / 2) ? Math.sin(a) * r : 0, -Math.cos(a) * r * sy]; }), n); }
   // cloth: p(u,v) surface, loose(u) says how freely it flaps, colour may vary per cell
   cloth(p, nu, nv, col, loose, ph = 0) { for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const u = i / nu, v = j / nv, U = (i + 1) / nu, V = (j + 1) / nv; this.mat(col(i, j, (u + U) / 2, (v + V) / 2), .85, 0, 2, -2); const q = (a, b) => [loose(a, b), ph]; this.quad(p(u, v), p(U, v), p(U, V), p(u, V), [q(u, v), q(U, v), q(U, V), q(u, V)]); } }
-  build() { const T = this.t, map = new Map(), K = p => Math.round(p[0] * 500) + ',' + Math.round(p[1] * 500) + ',' + Math.round(p[2] * 500);
+  // triangles that already know their smooth normals
+  raw(v) { this.r = { v, s: this.s }; }
+  build() { const T = this.t, V = this.r ? this.r.v : [], map = new Map(), K = p => Math.round(p[0] * 500) + ',' + Math.round(p[1] * 500) + ',' + Math.round(p[2] * 500);
     for (const f of T) { const n = cross(sub(f.p[1], f.p[0]), sub(f.p[2], f.p[0])), l = Math.hypot(...n); f.n = n; f.u = l > 1e-12 ? n.map(v => v / l) : [0, 1, 0]; f.k = f.p.map(K); for (const k of f.k) { let a = map.get(k); if (!a) map.set(k, a = []); a.push(f); } }
-    const o = new Float32Array(T.length * 42); let i = 0, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    const o = new Float32Array(T.length * 42 + V.length * 14); let i = 0, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
     for (const f of T) for (let c = 0; c < 3; c++) { let n = [0, 0, 0]; for (const g of map.get(f.k[c])) if (dot(g.u, f.u) > f.s.cr) n = add(n, g.n); n = norm(n); const p = f.p[c], s = f.s, x = f.x ? f.x[c] : [0, 0]; for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); } o.set([...p, ...n, ...s.c, s.r, s.m, s.t, ...x], i); i += 14; }
-    return { data: o, count: T.length * 3, c: lo.map((v, k) => (v + hi[k]) / 2), r: Math.hypot(...sub(hi, lo)) / 2 }; }
+    for (const q of V) { const s = this.r.s; for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], q.p[k]); hi[k] = Math.max(hi[k], q.p[k]); } o.set([...q.p, ...q.n, ...s.c, s.r, s.m, s.t, 0, 0], i); i += 14; }
+    return { data: o, count: T.length * 3 + V.length, c: lo.map((v, k) => (v + hi[k]) / 2), r: Math.hypot(...sub(hi, lo)) / 2 }; }
 }
 
 const C = { red: lin(0xd42a1c), teal: lin(0x0f6f78), cream: lin(0xf3e6cf), black: [.018, .018, .02], steel: [.55, .55, .56], chrome: [.92, .90, .87], rubber: [.022, .021, .02], rock: [.52, .235, .12], bark: [.20, .115, .06], leaf: [.13, .22, .035], stone: [.55, .40, .26], yellow: lin(0xf2b705) };
 
 // ---------- buggy ----------
 const WH = [[.98, 1.42, .47, .30], [-.98, 1.42, .47, .30], [1.0, -1.22, .54, .40], [-1.0, -1.22, .54, .40]]; // x, z, radius, width
-function buggyBody(c1, c2, num, flag = c2) {
-  const g = new Geo(), paint = () => g.mat(c1, .30, .0, 0), trim = () => g.mat(c2, .35, 0, 0), steel = () => g.mat([.10, .10, .11], .42, .8, 0), chrome = () => g.mat(C.chrome, .07, 1, 4), dark = () => g.mat(C.black, .7, 0, 3);
-  const sec = (z, w, y, h, t = .72, b = .8) => [[-w * b, y - h, z], [w * b, y - h, z], [w, y - h * .35, z], [w, y + h * .2, z], [w * t, y + h * .85, z], [w * t * .55, y + h, z], [-w * t * .55, y + h, z], [-w * t, y + h * .85, z], [-w, y + h * .2, z], [-w, y - h * .35, z]];
-  paint(); g.loft([sec(2.02, .26, .66, .07), sec(1.86, .36, .68, .13), sec(1.45, .46, .74, .19), sec(.95, .56, .82, .25), sec(.48, .64, .90, .29), sec(.40, .60, .90, .27)]);
-  trim(); g.loft([sec(1.90, .10, .815, .012, .8), sec(1.45, .15, .935, .012, .8), sec(.95, .18, 1.075, .012, .8), sec(.5, .20, 1.195, .012, .8)]);
-  steel(); g.box(0, .40, .1, 1.05, .10, 3.1, .3);                                   // floor
-  paint(); for (const s of [1, -1]) { g.loft([sec(.62, .10, .60, .10), sec(.4, .17, .62, .20), sec(-.45, .20, .64, .23), sec(-.82, .15, .68, .16)].map(r => r.map(p => [p[0] + s * .70, p[1], p[2]])));
-    g.loft([[-.55, .80], [-.32, 1.03], [0, 1.12], [.32, 1.04], [.50, .86]].map(([z, y]) => [[-.15, 0], [.17, 0], [.17, .035], [-.15, .035]].map(q => [s * .98 + q[0], y + q[1] - .03, 1.42 - z]))); // front fender
-    g.loft([[-.62, .86], [-.36, 1.13], [0, 1.23], [.36, 1.14], [.60, .92]].map(([z, y]) => [[-.20, 0], [.22, 0], [.22, .035], [-.20, .035]].map(q => [s * 1.0 + q[0], y + q[1] - .03, -1.22 - z]))); }
-  dark(); g.box(0, .78, -.98, .80, .46, .72, .15); chrome();                        // engine
-  for (const s of [1, -1]) { for (let i = 0; i < 3; i++) g.lathe([s * .30, 1.0, -.76 - i * .21], [[0, 0], [.095, 0], [.095, .05], [.075, .06], [.075, .09], [.095, .10], [.095, .15], [.05, .19], [0, .19]], 12);
-    g.tube([[s * .42, .86, -.80], [s * .56, .84, -1.0], [s * .55, .90, -1.45], [s * .46, 1.12, -1.78], [s * .44, 1.42, -1.95]], [.055, .06, .065, .07, .085], 12); for (let i = 0; i < 2; i++) g.tube([[s * .40, .86, -.97 - i * .21], [s * .5, .85, -1.08 - i * .2], [s * .55, .885, -1.38]], .042, 8); }
-  g.lathe([0, 1.10, -.98], [[0, 0], [.20, 0], [.23, .05], [.23, .15], [.18, .19], [0, .20]], 20);
-  steel(); const roll = [[.62, .98, .62], [.56, 1.42, .28], [.50, 1.74, -.04], [.50, 1.78, -.70], [.56, 1.40, -1.18], [.60, .92, -1.62]], mir = p => p.map(q => [-q[0], q[1], q[2]]);
-  for (const f of [p => p, mir]) { g.tube(f(roll), .036, 8); g.tube(f([[.50, 1.77, -.72], [.58, .72, -.62]]), .036); g.tube(f([[.64, 1.0, .50], [.68, 1.02, -.60], [.58, 1.32, -1.24]]), .032); g.tube(f([[.50, 1.76, -.70], [0, 1.02, -1.5]]), .028); g.tube(f([[.62, .74, 1.1], [.70, .60, 1.42], [.80, .52, 1.42]]), .035); }
-  for (const i of [1, 2, 3, 4]) g.tube([roll[i], mir([roll[i]])[0]], .032); g.tube([[.60, .92, -1.62], [-.60, .92, -1.62]], .036);
-  for (const s of [1, -1]) for (const [z, y] of [[1.42, .47], [-1.22, .54]]) { g.tube([[s * .38, y + .02, z + .22], [s * .86, y, z]], .030); g.tube([[s * .38, y + .02, z - .22], [s * .86, y, z]], .030); }
-  for (const s of [1, -1]) { trim(); for (const [z, y, t] of [[1.42, .50, 1.05], [-1.22, .56, 1.22]]) g.tube(Array.from({ length: 13 }, (_, i) => { const a = i * 1.9, k = i / 12; return [lerp(s * .78, s * .55, k) + .055 * Math.cos(a), lerp(y, t - .12, k), z + .055 * Math.sin(a)]; }), .015, 5, false); }
-  steel(); g.tube([[-.42, .50, 1.98], [-.44, .62, 2.16], [-.3, .74, 2.20], [.3, .74, 2.20], [.44, .62, 2.16], [.42, .50, 1.98]], .035); g.tube([[-.44, .60, 2.17], [.44, .60, 2.17]], .028);
-  g.mat(C.steel, .35, .9, 5); g.quad([-.40, .38, 1.65], [.40, .38, 1.65], [.30, .62, 2.12], [-.30, .62, 2.12]);
-  paint(); g.loft([[.02, 1.775], [-.2, 1.815], [-.55, 1.835], [-.74, 1.82]].map(([z, y]) => [[-.48, y - .015, z], [.48, y - .015, z], [.48, y + .02, z], [.3, y + .035, z], [-.3, y + .035, z], [-.48, y + .02, z]])); // roof
-  g.mat(C.cream, .5); g.box(0, 1.872, -.42, .52, .012, .42, .4); g.box(.905, .68, -.18, .02, .26, .36, .4); g.box(-.905, .68, -.18, .02, .26, .36, .4);
-  const seg = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' }, S = { a: [0, 1, 1, 0], b: [.5, .5, 0, 1], c: [.5, -.5, 0, 1], d: [0, -1, 1, 0], e: [-.5, -.5, 0, 1], f: [-.5, .5, 0, 1], g: [0, 0, 1, 0] };
-  dark(); [...String(num)].forEach((d, i, a) => { for (const k of seg[d]) { const q = S[k], ox = (i - (a.length - 1) / 2) * .19; g.box(-(ox + q[0] * .11), 1.882, -.42 + q[1] * .13, q[2] ? .13 : .03, .012, q[3] ? .15 : .03, .2); for (const s of [1, -1]) g.box(s * .918, .68 + q[1] * .085, -.18 - s * (ox * .75 + q[0] * .08), .01, q[3] ? .10 : .024, q[2] ? .10 : .024, .2); } });
-  dark(); for (const s of [.27, -.27]) { g.box(s, .62, -.28, .40, .16, .46, .3); g.loft([[.52, -.50], [.95, -.60], [1.28, -.66], [1.36, -.66]].map(([y, z], i) => { const w = [.2, .21, .15, .1][i]; return [[s - w, y, z], [s + w, y, z], [s + w * .9, y, z + .13], [s - w * .9, y, z + .13]]; })); }
-  g.mat(c2, .8, 0, 3); g.loft([[.68, .14, .11], [.95, .20, .12], [1.14, .21, .10], [1.22, .08, .07]].map(([y, w, d]) => Array.from({ length: 10 }, (_, k) => { const a = k / 10 * 6.2832; return [.27 + w * Math.cos(a), y, -.36 + d * Math.sin(a)]; }))); // driver
-  for (const s of [1, -1]) g.tube([[.27 + s * .19, 1.12, -.36], [.27 + s * .24, .95, -.14], [.27 + s * .12, .98, .13]], .048); g.tube([[.27, .66, -.3], [.2, .74, .05], [.2, .55, .35]], .07);
-  g.mat(C.cream, .18, 0, 0); g.ball(.27, 1.36, -.36, .155, 18, 1.08); g.mat(C.black, .05, .4, 8); g.ball(.27, 1.375, -.338, .150, 18, .42);
-  dark(); g.tube(Array.from({ length: 15 }, (_, i) => { const a = i / 14 * 6.2832; return [.27 + .13 * Math.cos(a), 1.0 + .11 * Math.sin(a), .16 - .05 * Math.sin(a)]; }), .014, 6, false); g.tube([[.27, 1.0, .16], [.27, .90, .42]], .02);
-  for (const x of [-.36, -.12, .12, .36]) { chrome(); g.lathe([x, 1.90, .02], [[0, -.10], [.05, -.10], [.085, 0], [.092, .03], [.08, .03]], 14, 'z'); g.mat([1, .93, .74], 1, 0, 6); g.lathe([x, 1.90, .02], [[0, .022], [.08, .022]], 14, 'z'); }
-  for (const s of [1, -1]) { chrome(); g.lathe([s * .36, .82, 1.80], [[0, -.12], [.06, -.10], [.095, 0], [.10, .04], [.085, .04]], 16, 'z'); g.mat([1, .93, .74], 1, 0, 6); g.lathe([s * .36, .82, 1.80], [[0, .03], [.086, .03]], 16, 'z'); g.mat([1, .03, .01], 1, 0, 6); g.box(s * .52, .98, -1.66, .15, .07, .03, .2); }
-  dark(); g.tube([[-.58, .95, -1.55], [-.60, 1.9, -1.62], [-.62, 2.95, -1.82]], [.013, .01, .006], 5);             // whip and pennant
-  g.cloth((u, v) => [-.62, 2.93 - .50 * lerp(v, .5, u * .96), -1.82 - u * .95], 10, 3, (i, j) => j === 1 ? C.cream : flag, u => u, num);
-  return g.build();
-}
-function wheelGeo(r, w) {
-  const g = new Geo(), h = w / 2; g.mat(C.rubber, .92, 0, 3, .55); g.lathe([0, 0, 0], [[r * .60, -h * .86], [r * .78, -h], [r * .93, -h * .92], [r * .965, -h * .6], [r * .975, 0], [r * .965, h * .6], [r * .93, h * .92], [r * .78, h], [r * .60, h * .86]], 30, 'x');
-  for (let i = 0; i < 20; i++) for (const s of [1, -1]) { const a = (i + (s > 0 ? .5 : 0)) / 20 * 6.2832, c = Math.cos(a), q = Math.sin(a), P = (R, x, t) => [x, R * c - t * q, R * q + t * c], b = r * .95, e = r * 1.02; g.loft([[b, .05], [e, .034]].map(([R, t]) => [P(R, s * h * .12, -t), P(R, s * h * .98, -t - .03 * s), P(R, s * h * .98, t - .03 * s), P(R, s * h * .12, t)])); }
-  g.mat([.72, .72, .74], .24, 1, 4); for (const s of [1, -1]) { g.lathe([0, 0, 0], [[r * .62, s * h * .86], [r * .62, s * h * .98], [r * .57, s * h * .98], [r * .52, s * h * .45], [r * .16, s * h * .40], [r * .15, s * h * .72], [0, s * h * .76]], 24, 'x'); }
-  g.mat(C.black, .5, 0, 3); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.2832; for (const s of [1, -1]) g.box(s * h * .45, r * .34 * Math.cos(a), r * .34 * Math.sin(a), .03, r * .17, r * .17, .4); }
-  return g.build();
-}
+// the car itself is in car.js
 
 // ---------- scenery ----------
 function buildProps() {
