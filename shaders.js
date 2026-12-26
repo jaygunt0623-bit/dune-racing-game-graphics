@@ -86,9 +86,9 @@ float shadow(vec3 P,vec3 N,float top,bool away){
   float t=duneShade(P.y,top);
   vec4 q=uShVP*vec4(P+N*(.05+.12*(1.-max(dot(N,uSun),0.)))+uSun*.04,1.); vec3 s=q.xyz*.5+.5; float e=max(abs(q.x),abs(q.y)); if(e>.98||t<.004||s.z>1.) return t;
   float a=ign(gl_FragCoord.xy)*6.2832, zb=0., n=0., j=ign(gl_FragCoord.yx+31.); vec2 r0=vec2(cos(a),sin(a)), v=r0;
-  for(int i=0;i<TAPS_B;i++){ float d=textureLod(tShD,s.xy+v*sqrt((float(i)+j)/float(TAPS_B))*.55/uShR,0.).r; v=TURN*v; if(d<s.z-.0006){zb+=d;n+=1.;} }
+  for(int i=0;i<TAPS_B;i++){ float d=textureLod(tShD,s.xy+v*sqrt((float(i)+j)/float(TAPS_B))*.36/uShR,0.).r; v=TURN*v; if(d<s.z-.0006){zb+=d;n+=1.;} }
   if(n<.5) return t;
-  float pen=clamp((s.z-zb/n)*300.*.075,.05,.62)/uShR, sum=0.; v=r0;
+  float pen=clamp((s.z-zb/n)*300.*.075,.05,.36)/uShR, sum=0.; v=r0;
   for(int i=0;i<TAPS_S;i++){ sum+=texture(tShC,vec3(s.xy+v*sqrt((float(i)+j)/float(TAPS_S))*pen,s.z-.0005)); v=TURN*v; }
   return t*mix(sum/float(TAPS_S),1.,smoothstep(.82,.98,e));
 }
@@ -573,24 +573,26 @@ SH.addFS = HEAD + `
 in vec2 vUV; out vec4 o; uniform sampler2D tA,tHist,tDepth,tVel; uniform mat4 uRe; uniform vec4 uSz; uniform vec2 uJ; uniform float uNew,uHold;   // uSz: size drawn, size shown
 vec3 Y(vec3 c){ return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25))); }   // brightness and two colour differences
 vec3 RGB(vec3 c){ float t=c.x-c.z; return vec3(t+c.y,c.x+c.z,t-c.y); }
-vec3 old(vec2 uv){                                                                       // a sharp read between pixels, or moving things would turn soft
+vec3 old(vec2 uv){                                                                       // a sharp read between pixels, or moving things would turn soft. Ground that rushes past gets a plain read, because this one would build up ripples there
   vec2 z=uSz.zw,p=uv*z,c=floor(p-.5)+.5,f=p-c,w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w=w1+w2,a=(c-1.)/z,b=(c+w2/w)/z,e=(c+2.)/z;
   vec4 r=vec4(textureLod(tHist,b,0.).rgb,1.)*w.x*w.y+vec4(textureLod(tHist,vec2(b.x,a.y),0.).rgb,1.)*w.x*w0.y+vec4(textureLod(tHist,vec2(a.x,b.y),0.).rgb,1.)*w0.x*w.y+vec4(textureLod(tHist,vec2(e.x,b.y),0.).rgb,1.)*w3.x*w.y+vec4(textureLod(tHist,vec2(b.x,e.y),0.).rgb,1.)*w.x*w3.y;
   return clamp(r.rgb/r.a,0.,1.); }
-void main(){ vec2 S=vUV*uSz.xy+uJ,k=uSz.zw/uSz.xy; ivec2 c=ivec2(floor(S)),m=ivec2(uSz.xy)-1,at=clamp(c,ivec2(0),m);
-  vec3 s=vec3(0.),g=s,a=s,b=s,lo=vec3(9.),hi=-lo; float ws=1e-5,wg=0.,wm=0.,zn=2.;
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ ivec2 i=c+ivec2(x,y),q=clamp(i,ivec2(0),m); vec3 v=Y(texelFetch(tA,q,0).rgb); vec2 d=vec2(i)+.5-S; float w=exp(-1.6*dot(d*k,d*k)), q2=exp(-2.4*dot(d,d));
-    s+=v*w; ws+=w; g+=v*q2; wg+=q2; wm=max(wm,w); a+=v; b+=v*v; lo=min(lo,v); hi=max(hi,v);
-    if(x*y!=0||(x==0&&y==0)){ float z=texelFetch(tDepth,q,0).r; if(z<zn){zn=z;at=q;} } }  // edges move with whatever is in front
-  // flames, sparks and ghosts (flash) and turning wheels keep up with the camera, so they are looked up where they are.
-  // s: only what lies right here, to add to the old picture. g: a smooth blend, for places without a past
-  s/=ws; g/=wg; vec4 t=texelFetch(tVel,at,0); vec2 u=(vec2(at)+.5-uJ)/uSz.xy,mv; bool flash=t.a>.4&&t.a<.9,spin=t.a>.2&&t.a<.4;
+void main(){ vec2 S=vUV*uSz.xy+uJ,k=uSz.zw/uSz.xy; ivec2 c=ivec2(floor(S)),m=ivec2(uSz.xy)-1,at=clamp(c,ivec2(0),m); float zn=texelFetch(tDepth,at,0).r;
+  for(int i=0;i<4;i++){ ivec2 q=clamp(c+ivec2(i&1,i>>1)*2-1,ivec2(0),m); float z=texelFetch(tDepth,q,0).r; if(z<zn){zn=z;at=q;} }                    // edges move with whatever is in front
+  // flames, sparks and ghosts (flash) and turning wheels keep up with the camera, so they are looked up where they are
+  vec4 t=texelFetch(tVel,at,0); vec2 u=(vec2(at)+.5-uJ)/uSz.xy,mv; bool flash=t.a>.4&&t.a<.9,spin=t.a>.2&&t.a<.4;
   if(t.a>.9){ vec2 e=t.xy*2.-1.; mv=e*abs(e)*.25*uHold; } else if(flash||spin) mv=vec2(0.); else { vec4 q=uRe*vec4(u*2.-1.,zn*2.-1.,1.); mv=u-(q.xy/q.w*.5+.5); }
-  vec2 p=vUV-mv; if(uNew>.5||p.x<0.||p.y<0.||p.x>1.||p.y>1.){ o=vec4(RGB(g),1.); return; }
+  float speed=length(mv*uSz.zw), quick=smoothstep(4.,14.,speed);
+  // s: only what lies right here, to add to the old picture. g: a smooth blend, for places without a past, and a wide one for ground that rushes past, which is blurred anyway
+  vec3 s=vec3(0.),g=s,a=s,b=s,lo=vec3(9.),hi=-lo; float ws=1e-5,wg=0.,wm=0.,soft=mix(2.4,1.,quick);
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ ivec2 i=c+ivec2(x,y); vec3 v=Y(texelFetch(tA,clamp(i,ivec2(0),m),0).rgb); vec2 d=vec2(i)+.5-S; float w=exp(-1.6*dot(d*k,d*k)), q=exp(-soft*dot(d,d));
+    s+=v*w; ws+=w; g+=v*q; wg+=q; wm=max(wm,w); a+=v; b+=v*v; lo=min(lo,v); hi=max(hi,v); }
+  s/=ws; g/=wg; vec2 p=vUV-mv; if(uNew>.5||p.x<0.||p.y<0.||p.x>1.||p.y>1.){ o=vec4(RGB(g),1.); return; }
   // where the old picture shows something that is no longer there, pull it back to the colours around this pixel now
-  a/=9.; vec3 dev=sqrt(max(b/9.-a*a,0.))*GAM+.002, h=Y(old(p)), e=h-a; float r=max(abs(e.x/dev.x),max(abs(e.y/dev.y),abs(e.z/dev.z))); if(r>1.) h=a+e/r; h=clamp(h,lo-.004,hi+.004);
-  float speed=length(mv*uSz.zw), fresh=mix(.09,.16,clamp(speed*.05,0.,1.))*clamp(wm*1.15,.12,1.);
-  float off=flash?1.:smoothstep(1.2,3.5,r); o=vec4(RGB(mix(h,mix(s,g,off),mix(fresh,flash?.35:.5,off))),1.); }`;                    // the less the old picture fits, the more the new one counts
+  a/=9.; vec3 dev=sqrt(max(b/9.-a*a,0.))*GAM+.002, h=Y(quick>=1.?textureLod(tHist,p,0.).rgb:mix(old(p),textureLod(tHist,p,0.).rgb,quick)), e=h-a; float r=max(abs(e.x/dev.x),max(abs(e.y/dev.y),abs(e.z/dev.z))); if(r>1.) h=a+e/r; h=clamp(h,lo-.004,hi+.004);
+  // ground that comes at you fast grows from frame to frame, and so would any grain in its old picture: forget that sooner
+  float fresh=mix(mix(.09,.16,clamp(speed*.05,0.,1.))*mix(clamp(wm*1.15,.12,1.),1.,quick),.45,smoothstep(10.,45.,speed));
+  float off=flash?1.:smoothstep(1.2,3.5,r); o=vec4(RGB(mix(h,mix(s,g,max(off,quick)),mix(fresh,flash?.35:.5,off))),1.); }`;                    // the less the old picture fits, the more the new one counts
 // the last step: a touch of sharpening where there is room for it, and a little noise so smooth skies show no bands
 SH.outFS = HEAD + `in vec2 vUV; out vec4 o; uniform sampler2D tA; uniform float uShp,uRnd; vec3 f(ivec2 q){ return texelFetch(tA,clamp(q,ivec2(0),textureSize(tA,0)-1),0).rgb; }
 void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec3 c=f(p),a=f(p+ivec2(0,1)),b=f(p-ivec2(0,1)),d=f(p+ivec2(1,0)),e=f(p-ivec2(1,0)),lo=min(c,min(min(a,b),min(d,e))),hi=max(c,max(max(a,b),max(d,e)));

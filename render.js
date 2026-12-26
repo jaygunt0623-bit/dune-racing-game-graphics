@@ -37,7 +37,7 @@ R.mesh = m => {
 };
 
 R.programs = function* (low) {
-  const q = `#define TAPS_B ${low ? 3 : 4}\n#define TAPS_S ${low ? 4 : 7}\n#define AO_N ${low ? 5 : 7}\n#define FOG_N ${low ? 6 : 9}\n#define LAMP_N ${low ? 3 : 4}\n#define MB_N ${low ? 5 : 7}\n#define MB_M ${low ? 3 : 4}\n`, F = (s, d = '') => HEAD + q + d.replace(/\w+/g, '#define $&\n') + COMMON + s, V = SH.fullVS, part = HEAD + '#define VERT\n' + COMMON + SH.parVS;
+  const q = `#define TAPS_B ${low ? 4 : 5}\n#define TAPS_S ${low ? 6 : 8}\n#define AO_N ${low ? 5 : 7}\n#define FOG_N ${low ? 6 : 9}\n#define LAMP_N ${low ? 3 : 4}\n#define MB_N ${low ? 5 : 7}\n#define MB_M ${low ? 3 : 4}\n`, F = (s, d = '') => HEAD + q + d.replace(/\w+/g, '#define $&\n') + COMMON + s, V = SH.fullVS, part = HEAD + '#define VERT\n' + COMMON + SH.parVS;
   const L = { bake: [V, SH.bakeFS], air: [V, SH.airFS], wide: [V, SH.wideFS], occ: [V, SH.occFS], ter: [SH.terVS, F(SURF + SH.terFS)], obj: [SH.objVS, F(SURF + SH.objFS)], objG: [SH.objVS, F(SURF + SH.objFS, 'GHOST')], sky: [V, F(SH.skyFS, 'MAIN')],
     terR: [SH.terVS, F(SH.terLFS, 'CLIP')], objR: [SH.objVS, F(SH.objLFS, 'CLIP GHOST')], skyR: [V, F(SH.skyFS)], terE: [SH.terES, F(SH.terLFS, 'ENVMAP')], objE: [SH.objES, F(SH.objLFS, 'ENVMAP')], skyE: [V, F(SH.skyFS, 'ENVMAP')],
     dep: [SH.depVS, SH.depthFS], mark: [SH.depVS, SH.depthFS.replace('1.)', '.67)')], lamp: [SH.lampVS, SH.lampFS], stamp: [SH.stampVS, SH.stampFS], wat: [SH.watVS, F(SH.watFS)], beam: [SH.beamVS, SH.beamFS], beamM: [SH.beamVS, SH.beamMFS], part: [part, SH.parFS], partM: [part, SH.parFS.replace(HEAD, HEAD + '#define MARK\n')],

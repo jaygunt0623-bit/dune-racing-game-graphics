@@ -15,7 +15,7 @@ button.go{background:var(--red);color:#fff;border-color:var(--red)}button.go:hov
 [hidden]{display:none!important}
 .paper{background:var(--paper);border-radius:6px;box-shadow:0 6px 28px #1a0c0455}
 /* menu */
-#menu{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(16px,4vw,48px);background:linear-gradient(0deg,#1c0d06d9,#1c0d0600 62%);color:#fff;overflow:auto}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;padding:clamp(16px,4vw,48px);background:linear-gradient(0deg,#1c0d06d9,#1c0d0600 62%);color:#fff;overflow:auto}
 #menu h1{font:800 clamp(52px,11vw,124px)/.86 var(--d);margin:auto 0 10px;text-shadow:0 2px 24px #0006}
 #menu p{margin:0 0 18px;max-width:52ch;font-size:17px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -64,10 +64,13 @@ body.touch #touch{display:flex}body.touch #spd{bottom:100px;width:auto;padding:6
 @media(max-width:350px){#stat div:last-child{display:none}}
 @media(max-height:560px){#info p+p,.keys{display:none}#menu h1{font-size:52px}#info h2{font-size:24px}#cells button{min-height:52px}}
 @media(max-height:560px) and (min-width:560px){#tools{flex-direction:row;top:14px;right:156px;width:auto}}
+@media(max-height:430px){#menu{padding:12px 20px}#menu h1{font-size:36px;margin-bottom:8px}#karts{gap:6px}#karts button{padding:0 10px 0 8px;gap:6px}#garage p{margin:8px 0 10px;min-height:2.9em;max-width:none;font-size:16px}#garage p b{display:inline;font-size:20px;margin-right:8px}#menu .big{font-size:21px;min-height:46px;padding:0 20px}.opt{gap:6px;margin-right:0}.seg button{padding:0 11px}
+#map{width:96px;height:96px}#tools{right:120px}#msg{top:84px}#res>div{padding:14px 18px}#res h2{font-size:34px;margin-bottom:6px}#res table{margin-bottom:10px}#res td{padding:3px 4px}
+#cells{grid-auto-columns:minmax(44px,1fr)}#cells button{min-height:44px;font-size:0;align-items:center;justify-content:center}#info{padding:8px 14px 10px}#knob{top:62px}#split span{top:126px}#knob,#split span{margin-top:0}}
 </style></head><body>
 <canvas id="gl" tabindex="0" aria-label="Race view"></canvas>
 <div id="hud" hidden>
-  <div id="stat" class="paper"><div><span>Position</span><b id="hPos">6/6</b></div><div><span>Lap</span><b id="hLap">1/2</b></div><div><span>Time</span><b id="hTime">0:00.0</b></div><div><span>FPS</span><b id="hFps">60</b></div></div>
+  <div id="stat" class="paper"><div><span>Position</span><b id="hPos">6/6</b></div><div><span>Lap</span><b id="hLap">1/2</b></div><div><span>Time</span><b id="hTime">0:00.0</b></div><div><span>FPS</span><b id="hFps">–</b></div></div>
   <canvas id="map" class="paper" width="264" height="264" aria-label="Track map"></canvas>
   <div id="tools"><button id="bLab">Effects</button><button id="bPause">Pause</button></div>
   <div id="spd" class="paper"><b id="hSpd">0</b><span>km/h</span><div id="bar" class="bar"><i></i></div><small>Drift or jump for boost</small><div id="pbox"><div id="pbar" class="bar"><i></i></div><small id="pTxt"></small></div></div>
