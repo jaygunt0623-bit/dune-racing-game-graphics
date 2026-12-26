@@ -1,4 +1,4 @@
-// All GPU programs. The eleven effects are tagged [FX 1] ... [FX 11] so you can find each one.
+// All GPU programs. The eighteen effects are tagged [FX 1] ... [FX 18] so you can find each one.
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2DShadow;
 `;
@@ -7,7 +7,7 @@ precision highp float; precision highp int; precision highp sampler2DArray; prec
 const COMMON = `
 const float W=1024.;
 uniform vec3 uSun,uCam; uniform float uTime;
-uniform float uFX[11]; uniform int uSplitI; uniform float uSplitX;
+uniform float uFX[18]; uniform int uSplitI; uniform float uSplitX;
 uniform sampler2D tGeo,tMat,tShD; uniform sampler2DArray tDet; uniform sampler2DShadow tShC;
 uniform mat4 uShVP; uniform float uShR; uniform vec3 uLakeP;
 const vec3 SUN=vec3(1.,.73,.44)*4.3;
@@ -19,10 +19,16 @@ float fx(int i){ return (i==uSplitI && gl_FragCoord.x<uSplitX) ? 0. : uFX[i]; }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 
 vec3 sky(vec3 d){
-  float h=max(d.y,0.), s=max(dot(d,uSun),0.);
-  vec3 c=mix(vec3(.95,.58,.33),vec3(.30,.50,.58),1.-exp(-h*8.));
-  c=mix(c,vec3(.025,.13,.27),1.-exp(-h*2.6));
-  return c+vec3(1.,.62,.3)*(pow(s,6.)*.22+pow(s,60.)*.6);
+  float h=max(d.y,0.), mu=dot(d,uSun);
+  if(fx(13)<.5) return mix(vec3(.62,.60,.56),vec3(.30,.36,.42),smoothstep(0.,.7,h));   // off: a plain painted gradient
+  // [FX 14] Rayleigh scattering: air bends blue light far more than red (1/wavelength^4), so a short look up is blue
+  // and a long look along the horizon has lost its blue. Dust adds the pale glow round the sun (Mie scattering).
+  const vec3 R=vec3(.049,.114,.278), M=vec3(.030,.040,.058);
+  float air=1./(h+.075*exp(-h*7.)+.02);
+  vec3 lit=exp(-(R+M)*mix(4.3,.7,smoothstep(0.,.62,h)));                                 // sunlight left after its own trip through the air
+  float g=.74, pm=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
+  vec3 c=lit*(R*.75*(1.+mu*mu)+M*pm*.62)/(R+M)*(1.-exp(-(R+M)*air))*1.42*vec3(1.03,mix(.80,.86,smoothstep(.0,.6,h)),1.10);   // ozone takes out a little green
+  return c+vec3(.20,.135,.085)*exp(-h*5.)+vec3(1.,.62,.3)*pow(max(mu,0.),60.)*.35;
 }
 // what a shiny surface sees: sky above, sunlit sand below, blurrier as roughness rises
 vec3 env(vec3 d,float r){
@@ -32,6 +38,27 @@ vec3 env(vec3 d,float r){
   vec3 gr=mix(vec3(.62,.33,.15),vec3(.22,.11,.055),clamp(-d.y*1.3,0.,1.))*1.15;
   return mix(gr,up,smoothstep(-w,w,d.y-dune));
 }
+// [FX 12] dynamic reflections and [FX 13] image based lighting read one picture of everything around the buggy, redrawn every frame.
+// The picture is folded into a disc: straight up is the middle, the horizon a ring, the ground just outside it.
+const float FOLD=1.75; vec3 gP=vec3(1e6);
+uniform vec4 uEnv;                                                                       // where it was taken, and its number of mip levels
+#ifdef ENVMAP
+uniform vec3 uEP; uniform float uES;
+// the tile right below folds inside out and would cover the whole picture, so drop pixels that ended up in the wrong place
+bool misfolded(vec3 P){ vec3 d=normalize(P-uEP); if(d.y<-.72) return true; vec2 e=d.xz/(1.+d.y)/FOLD*.5+.5-gl_FragCoord.xy/uES; return dot(e,e)>.004; }
+#endif
+#if defined(ENVMAP) || defined(CLIP)
+vec3 envR(vec3 d,float r){ return env(d,r); }
+vec3 ambient(vec3 N){ return mix(BOUNCE,AMB,N.y*.5+.5); }
+#else
+uniform sampler2D tEnv;
+vec2 fold(vec3 d){ return d.xz/(1.+d.y)/FOLD*.5+.5; }
+vec3 envR(vec3 d,float r){ vec3 c=env(d,r); float k=uEnv.w>0.?fx(11)*(1.-smoothstep(16.,34.,distance(gP,uEnv.xyz)))*smoothstep(-.52,-.40,d.y):0.;
+  return k>0.?mix(c,textureLod(tEnv,fold(d),max(r-.04,0.)*7.5).rgb,k):c; }
+vec3 ambient(vec3 N){ if(fx(12)<.5) return (AMB+BOUNCE)*.5; vec3 h=mix(BOUNCE,AMB,N.y*.5+.5); if(uEnv.w<1.) return h;
+  vec3 n=normalize(vec3(N.x,max(N.y*.8+.12,-.35),N.z)); vec3 e=textureLod(tEnv,fold(n),uEnv.w-2.4).rgb;   // very blurred, so it holds the light arriving from that whole side
+  return mix(h,mix(h,e*vec3(1.40,1.62,1.95),.75),1.-smoothstep(40.,90.,distance(gP,uEnv.xyz))); }
+#endif
 vec3 haze(vec3 c,vec3 P){
   vec3 v=P-uCam; float d=length(v); v/=max(d,.001);
   float a=1.-exp(-pow(d/760.,1.6));
@@ -82,9 +109,9 @@ vec3 brdf(vec3 alb,float rough,float metal,vec3 N,vec3 V,float sh,float ao){
   vec3 F=F0+(1.-F0)*pow(1.-VH,5.);
   vec3 sp=min(a2/(3.1416*d*d),60.)*.25/((NL*(1.-k)+k)*(NV*(1.-k)+k))*F;
   vec3 dif=alb*(1.-metal);
-  vec3 hemi=mix(BOUNCE,AMB,N.y*.5+.5);
+  vec3 hemi=ambient(N);
   vec3 Fe=F0+(max(vec3(1.-rough),F0)-F0)*pow(1.-NV,5.);
-  return (dif+sp*3.1416)*SUN*NL*sh*.62 + dif*hemi*ao + env(reflect(-V,N),rough)*Fe*ao*mix(1.,.55+.45*sh,rough);
+  return (dif+sp*3.1416)*SUN*NL*sh*.62 + dif*hemi*ao + envR(reflect(-V,N),rough)*Fe*ao*mix(1.,.55+.45*sh,rough);
 }
 `;
 
@@ -124,23 +151,33 @@ void main(){
 
 // ---------- terrain ----------
 SH.terVS = HEAD + `
-layout(location=0) in vec2 aP; uniform mat4 uVP; uniform vec3 uLvl; uniform vec2 uFocus; uniform float uHalf; uniform highp sampler2D tH; out vec3 vW;
+layout(location=0) in vec2 aP; uniform mat4 uVP; uniform vec3 uLvl; uniform vec2 uFocus; uniform float uHalf,uEro; uniform highp sampler2D tH; out vec3 vW; flat out float vL;
 float H(vec2 p){ vec2 f=floor(p),t=p-f; ivec2 i=ivec2(f); 
-  float a=texelFetch(tH,i&1023,0).r,b=texelFetch(tH,(i+ivec2(1,0))&1023,0).r,c=texelFetch(tH,(i+ivec2(0,1))&1023,0).r,d=texelFetch(tH,(i+ivec2(1,1))&1023,0).r;
+  vec2 k=vec2(uEro,1.-uEro);                                                     // [FX 16] heights after the rain, or before it
+  float a=dot(texelFetch(tH,i&1023,0).rg,k),b=dot(texelFetch(tH,(i+ivec2(1,0))&1023,0).rg,k),c=dot(texelFetch(tH,(i+ivec2(0,1))&1023,0).rg,k),d=dot(texelFetch(tH,(i+ivec2(1,1))&1023,0).rg,k);
   return mix(mix(a,b,t.x),mix(c,d,t.x),t.y); }
-void main(){ vec2 p=uLvl.xy+aP*uLvl.z, d=abs(p-uFocus)/uLvl.z;
+// [FX 18] geometry clipmaps: the same small grid drawn five times, each ring twice as coarse as the one inside it.
+// Near its edge a ring slides onto the coarser grid, so there is no crack or pop.
+void main(){ vL=uLvl.z; vec2 p=uLvl.xy+aP*uLvl.z, d=abs(p-uFocus)/uLvl.z;
   float m=smoothstep(uHalf*.66,uHalf-9.,max(d.x,d.y)); p-=mod(aP,2.)*uLvl.z*m;
   vW=vec3(p.x,H(p),p.y); gl_Position=uVP*vec4(vW,1.); }`;
 
 SH.terFS = `
-in vec3 vW; out vec4 o; uniform sampler2D tTrk; uniform vec3 uTrk; uniform float uClip;
+in vec3 vW; flat in float vL; out vec4 o; uniform highp sampler2D tH; uniform float uEro,uRings; uniform sampler2D tTrk; uniform vec3 uTrk; uniform float uClip;
 void main(){
 #ifdef CLIP
   if(vW.y<-.06) discard;
 #endif
-  vec2 w=vW.xz; vec4 g=texture(tGeo,w/W), m=texture(tMat,w/W);
+#ifdef ENVMAP
+  if(misfolded(vW)) discard;
+#endif
+  gP=vW; vec2 w=vW.xz; vec4 g=texture(tGeo,w/W), m=texture(tMat,w/W);
   vec3 N=normalize(vec3(g.x,sqrt(max(0.,1.-dot(g.xy,g.xy))),g.y)), V=normalize(uCam-vW); float dist=length(uCam-vW);
   float ao=m.a;
+  // where rain ran, read between the four nearest height samples; without erosion the slope comes from the untouched heights
+  vec2 hf=w-floor(w); ivec2 hi=ivec2(floor(w)); vec4 h0=texelFetch(tH,hi&1023,0),h1=texelFetch(tH,(hi+ivec2(1,0))&1023,0),h2=texelFetch(tH,(hi+ivec2(0,1))&1023,0),h3=texelFetch(tH,(hi+ivec2(1,1))&1023,0);
+  float flow=mix(mix(h0.b,h1.b,hf.x),mix(h2.b,h3.b,hf.x),hf.y)*uEro;
+  if(uEro<.5) N=normalize(vec3(-mix(h1.g-h0.g,h3.g-h2.g,hf.y),1.,-mix(h2.g-h0.g,h3.g-h1.g,hf.x)));
   float tr=m.r,ck=m.g,rk=m.b, steep=1.-N.y;
   float wet=smoothstep(.75,.0,vW.y);
 
@@ -156,7 +193,13 @@ void main(){
   vec3 salt=mix(vec3(.60,.44,.30),vec3(.76,.61,.45),nB.r+nC.g*.4-.2)*mix(.30,1.,mix(cr.a,1.,.15))*(.9+.2*grain);
   float strata=texture(tDet,vec3(vW.y*.045+nA.r*.06,nB.r*.04,0.)).r;
   vec3 rock=mix(vec3(.30,.115,.055),vec3(.68,.36,.18),smoothstep(.3,.72,strata))*(.7+.6*nC.r);
-  vec3 full=mix(sand,packed,tr*.8); full=mix(full,salt,ck); full=mix(full,rock,rk);
+  // [FX 17] texture splatting: a map says how much of each material belongs here, and each material also has a height.
+  // The taller one wins, so sand settles between stones and in the cracks of the salt, and never fades like fog.
+  vec4 gv=texture(tDet,vec3(w/3.4,2.)); vec3 mud=mix(vec3(.24,.10,.05),vec3(.56,.31,.17),gv.a*.7+nC.r*.4)*(.55+.6*smoothstep(0.,.3,gv.b));
+  float sp=fx(16); vec4 want=vec4(tr*.9,ck,rk,smoothstep(.42,.95,flow)*.95*(1.-tr)*(1.-ck)), tall=vec4(nC.r*.8+nB.r*.3,cr.b*1.1,strata*.5+nC.r*.6,gv.b*1.1), wt=want;
+  { vec4 e=want*1.6+tall*.75*step(.01,want); float base=(1.-max(max(want.x,want.y),max(want.z,want.w)))*1.6+nC.g*.55, top=max(base,max(max(e.x,e.y),max(e.z,e.w)))-.22; vec4 k=max(e-top,0.)*step(.01,want); float b0=max(base-top,0.); wt=k/(dot(k,vec4(1.))+b0+1e-4); }
+  wt*=sp; tr*=sp; ck=wt.y; rk=wt.z; float gr_=wt.w;
+  vec3 full=sand*(1.-dot(wt,vec4(1.)))+packed*wt.x+salt*wt.y+rock*wt.z+mud*wt.w;
   vec3 plain=mix(flatC,vec3(.72,.56,.40),ck); plain=mix(plain,vec3(.46,.20,.09),rk);
   alb=mix(plain,full,fx(0));
 
@@ -168,7 +211,7 @@ void main(){
   gs*=(1.-smoothstep(.10,.24,steep))*(1.-tr*.72);
   vec2 gc=(cr.rg*2.-1.)*1.5*mix(far,near,.4);
   vec2 rp=abs(N.x)>abs(N.z)?vec2(vW.z,vW.y):vec2(vW.x,vW.y); vec2 gr=(texture(tDet,vec3(rp/9.,3.)).rg*2.-1.)*1.8*far;
-  vec2 gg=mix(mix(gs,gc,ck),gr,rk);
+  vec2 gg=mix(mix(mix(gs,(gv.rg*2.-1.)*1.3*near,gr_),gc,ck),gr,rk);
   // tyre ruts pressed into the sand
   float rut=0.; vec2 q=abs(w-uTrk.xy); 
   if(max(q.x,q.y)<uTrk.z*.5-1.5){ float e=.11; vec2 t=w/uTrk.z; rut=texture(tTrk,t).r;
@@ -188,6 +231,7 @@ void main(){
   c+=vec3(1.,.55,.26)*pow(1.-max(dot(N,V),0.),5.)*.42*fx(8)*(.3+.7*sh);
   c+=alb*powerLight(vW,N);
   c+=alb*water_light(vW,N,sh); c=absorb(c,vW);
+  if(uRings>.5){ float l=log2(vL); vec3 k=l<.5?vec3(.95,.25,.18):l<1.5?vec3(1.,.62,.12):l<2.5?vec3(.35,.75,.30):l<3.5?vec3(.15,.60,.75):vec3(.50,.36,.80); vec2 q=abs(fract(w/vL-.5)-.5)/max(fwidth(w/vL),1e-4); float ln=1.-min(min(q.x,q.y),1.); c=mix(c,k*(.25+1.1*dot(c,vec3(.33))),.80)*(1.-.75*ln*smoothstep(1.5,.4,max(fwidth(w.x/vL),fwidth(w.y/vL)))); }
   o=vec4(haze(c,vW),1.);
 }`;
 
@@ -247,7 +291,10 @@ void main(){
 #ifdef CLIP
   if(vW.y<-.06) discard;
 #endif
-  float ty=floor(vM.z+.5), rough=vM.x, metal=vM.y; vec3 V=normalize(uCam-vW), N=normalize(vN), NL=normalize(vNL), alb=vC;
+#ifdef ENVMAP
+  if(misfolded(vW)) discard;
+#endif
+  gP=vW; float ty=floor(vM.z+.5), rough=vM.x, metal=vM.y; vec3 V=normalize(uCam-vW), N=normalize(vN), NL=normalize(vNL), alb=vC;
   float dist=length(uCam-vW); bool thin=ty==2.||ty==7.;
   vec3 fN=cross(dFdx(vW),dFdy(vW)); if(dot(fN,V)<0.) fN=-fN; if(dot(N,fN)<0.){N=-N;NL=-NL;}   // always face the viewer
   if(ty==6.){ o=vec4(haze(vC*uGlow,vW),1.); return; }
@@ -280,7 +327,7 @@ void main(){
   float sh=shadow(vW,Ng);
   vec3 c=brdf(alb,rough,metal,N,V,sh,1.);
   // clear coat: a second, mirror smooth layer over the paint, glass and lamps
-  if(coat>0.){ float cn=max(dot(N,V),0.), F=.045+.955*pow(1.-cn,5.), k=mix(.35,1.,fx(2)); vec3 H=normalize(uSun+V); c=c*(1.-F*coat*.6)+(env(reflect(-V,N),.03)*(.25+.75*max(sh,.35))+SUN*sh*pow(max(dot(N,H),0.),700.)*22.)*min(F*coat,1.)*k; }
+  if(coat>0.){ float cn=max(dot(N,V),0.), F=.13+.87*pow(1.-cn,4.), k=mix(.35,1.,fx(2)); vec3 H=normalize(uSun+V); c=c*(1.-F*coat*.6)+(envR(reflect(-V,N),.03)*mix(.25+.75*max(sh,.35),1.,fx(11))+SUN*sh*pow(max(dot(N,H),0.),700.)*22.)*min(F*coat,1.)*k; }
   c+=lampG;
 
   // [FX 6] subsurface scattering: sunlight that enters the far side and glows out of the near side
@@ -305,14 +352,21 @@ void main(){
 // ---------- sky ----------
 SH.skyFS = `
 in vec2 vUV; out vec4 o; uniform mat4 uInv; uniform float uMir;
-void main(){ vec4 a=uInv*vec4(vUV*2.-1.,1.,1.); vec3 d=normalize(a.xyz/a.w-uCam);
+void main(){
+#ifdef ENVMAP
+  vec2 q=(vUV*2.-1.)*FOLD; vec3 d=vec3(2.*q.x,1.-dot(q,q),2.*q.y)/(1.+dot(q,q)); if(d.y<-.02){ o=vec4(env(d,.5),1.); return; }
+#else
+  vec4 a=uInv*vec4(vUV*2.-1.,1.,1.); vec3 d=normalize(a.xyz/a.w-uCam);
+#endif
   vec3 c=sky(d);
   if(d.y>.0){ vec2 p=d.xz/(d.y+.12); float k=texture(tDet,vec3(p*vec2(.05,.13)+uTime*.0006,0.)).r+.35*texture(tDet,vec3(p*vec2(.21,.4)-uTime*.001,0.)).g;
     float cl=smoothstep(.64,1.0,k)*smoothstep(.02,.3,d.y); c=mix(c,vec3(1.0,.72,.52)+vec3(1.,.5,.2)*pow(max(dot(d,uSun),0.),8.)*.8,cl*.55); }
   float az=atan(d.z,d.x)/6.28318;                                // far buttes on the horizon
   for(int i=0;i<2;i++){ float f=float(i), n=textureLod(tDet,vec3(az*(3.-f)+f*.31,.13+f*.4,0.),1.).r; float h=smoothstep(.50,.56,n)*.040*(1.-.3*f)+smoothstep(.60,.64,n)*.022+.008+.006*f;
     c=mix(c,mix(sky(vec3(d.x,.02,d.z)),vec3(.46,.30,.27),.34+.22*f),smoothstep(h+.0015,h-.0015,d.y)); }
+#ifndef ENVMAP
   float s=dot(d,uSun); c+=vec3(1.,.8,.5)*(smoothstep(.99955,.99975,s)*60.+pow(max(s,0.),900.)*2.);
+#endif
   o=vec4(c,1.); }`;
 
 // ---------- water ----------
@@ -426,11 +480,19 @@ void main(){ vec2 vUV=vUV+uPx*.5; float z=textureLod(tDepth,vUV,0.).r; vec3 P=po
     float e=exp(-den*dt); S+=T*(1.-e)*l; A+=T*(1.-e); T*=e; }
   o=vec4(ao,S,A,z>=1.?900.:dist); }`;
 
+// [FX 15] crepuscular rays: from each pixel, walk towards the sun and count how much open bright sky lies on the way.
+// Whatever stands in front of the sun (a palm, a cloud, the arch) leaves a dark streak behind it.
+SH.rayFS = `in vec2 vUV; out vec4 o; uniform sampler2D tCol,tDepth; uniform vec3 uSS; uniform vec2 uAs;
+void main(){ vec2 d=uSS.xy-vUV; float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); float s=0.,k=1.,n=0.; float L=length(d*uAs); d*=min(1.,.95/max(L,1e-3));
+  for(int i=0;i<RAY_N;i++){ vec2 q=vUV+d*(float(i)+j)/float(RAY_N); if(q.x<0.||q.x>1.||q.y<0.||q.y>1.) break; n+=1.; float op=step(1.,textureLod(tDepth,q,0.).r); vec3 c=min(textureLod(tCol,q,0.).rgb,vec3(5.)); float f=length((uSS.xy-q)*uAs);
+    s+=op*smoothstep(.45,2.4,dot(c,vec3(.4,.4,.2)))*exp(-f*f*16.)*k; k*=.985; }
+  s/=float(RAY_N); o=vec4(vec3(1.,.70,.40)*s*s*uSS.z*exp(-L*1.1)*smoothstep(.0,.16,L),1.); }`;
+
 // ---------- bloom + final grade ----------
 SH.brightFS = HEAD + `in vec2 vUV; out vec4 o; uniform sampler2D tA; uniform vec2 uPx; uniform float uT; void main(){ vec3 c=vec3(0.); for(int i=0;i<4;i++){ vec2 q=vec2(i&1,i>>1)*2.-1.; c+=min(texture(tA,vUV+q*uPx).rgb,vec3(24.)); } c*=.25; float l=max(c.r,max(c.g,c.b)); o=vec4(uT>0.?c*smoothstep(uT,uT*2.4,l):c,1.); }`;
 SH.blurFS = HEAD + `in vec2 vUV; out vec4 o; uniform sampler2D tA; uniform vec2 uD; void main(){ vec3 c=texture(tA,vUV).rgb*.227; c+=(texture(tA,vUV+uD*1.385).rgb+texture(tA,vUV-uD*1.385).rgb)*.316; c+=(texture(tA,vUV+uD*3.231).rgb+texture(tA,vUV-uD*3.231).rgb)*.0703; o=vec4(c,1.); }`;
 SH.compFS = `
-in vec2 vUV; out vec4 o; uniform sampler2D tCol,tFog,tB1,tB2,tDepth; uniform mat4 uInv; uniform vec2 uHPx;
+in vec2 vUV; out vec4 o; uniform sampler2D tCol,tFog,tB1,tB2,tDepth,tRay; uniform mat4 uInv; uniform vec2 uHPx;
 void main(){ vec3 c=texture(tCol,vUV).rgb;
   float z=textureLod(tDepth,vUV,0.).r; vec4 p=uInv*vec4(vec3(vUV,z)*2.-1.,1.); vec3 d=p.xyz/p.w-uCam; float dist=z>=1.?900.:length(d); d=normalize(d);
   vec4 s=vec4(0.); float ws=0.;                                   // depth-aware upsample
@@ -440,6 +502,7 @@ void main(){ vec3 c=texture(tCol,vUV).rgb;
   float g=.72,mu=dot(d,uSun),ph=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5)*.30+.26;
   vec3 fog=SUN*vec3(1.,.74,.50)*ph*s.y*.62+vec3(.46,.31,.24)*s.z*.50;
   c=mix(c,c*(1.-s.z)+fog,fx(9));
+  c+=texture(tRay,vUV).rgb*fx(14)*14.;
   c+=texture(tB1,vUV).rgb*.10+texture(tB2,vUV).rgb*.16;
   vec2 v=vUV-.5; c*=.62*(1.-dot(v,v)*.85); c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14); c=clamp(c,0.,1.);
   c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.16); c=pow(c,vec3(1./2.2));
@@ -450,3 +513,8 @@ void main(){ vec4 m=texture(tA,vUV); float a=texture(tA,vUV+vec2(-1,-1)*uPx).a,b
   vec2 g=vec2(-((a+b)-(c+d)),(a+c)-(b+d)); float r=1./(min(abs(g.x),abs(g.y))+max((a+b+c+d)*.03,.008)); g=clamp(g*r,-8.,8.)*uPx;
   vec3 A=.5*(texture(tA,vUV+g*(-1./6.)).rgb+texture(tA,vUV+g/6.).rgb); vec4 q1=texture(tA,vUV-g*.5),q2=texture(tA,vUV+g*.5); vec3 B=A*.5+.25*(q1.rgb+q2.rgb); float l=dot(B,vec3(.3,.59,.11));
   o=vec4(l<lo||l>hi?A:B,1.); }`;
+
+// the same surface programs, aimed at the folded picture of the surroundings instead of the screen
+const FOLDED = `uniform vec3 uEP; vec4 foldP(vec3 p){ vec3 q=p-uEP; float l=length(q); q/=max(l,1e-3); return vec4(q.xz/(1.+max(q.y,-.8))/1.75,q.y<-.70?2.:l/1400.-1.,1.); }\n`;
+SH.terES = SH.terVS.replace('void main(){', FOLDED + 'void main(){').replace('uVP*vec4(vW,1.)', 'foldP(vW)');
+SH.objES = SH.objVS.replace('void main(){', FOLDED + 'void main(){').replace('gl_Position=uVP*w', 'gl_Position=foldP(vW)');

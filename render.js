@@ -13,7 +13,7 @@ R.init = (cv, low) => {
   R.hdr = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')); R.an = gl.getExtension('EXT_texture_filter_anisotropic');
   R.vao = gl.createVertexArray(); R.par = gl.getExtension('KHR_parallel_shader_compile'); return true;
 };
-const UNIT = { tGeo: 0, tMat: 1, tDet: 2, tShC: 3, tShD: 4, tH: 5, tTrk: 6, tRef: 7, tCol: 8, tFog: 9, tDepth: 10, tB1: 11, tB2: 12, tA: 13, tVel: 14 };
+const UNIT = { tGeo: 0, tMat: 1, tDet: 2, tShC: 3, tShD: 4, tH: 5, tTrk: 6, tRef: 7, tCol: 8, tFog: 9, tDepth: 10, tB1: 11, tB2: 12, tA: 13, tRay: 13, tVel: 14, tEnv: 14 };
 R.start = (vs, fs) => { const gl = R.gl, p = gl.createProgram(), S = [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].map(([t, s]) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); gl.attachShader(p, o); return o; }); gl.linkProgram(p); return { p, S }; };
 R.finish = o => { const gl = R.gl; if (!gl.getProgramParameter(o.p, gl.LINK_STATUS)) throw Error('Shader: ' + (gl.getProgramInfoLog(o.p) || '') + o.S.map(s => gl.getShaderInfoLog(s)).join('\n')); o.u = {}; gl.useProgram(o.p); const n = gl.getProgramParameter(o.p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(o.p, i), k = a.name.replace('[0]', ''); o.u[k] = { l: gl.getUniformLocation(o.p, a.name), t: a.type }; if (k in UNIT) gl.uniform1i(o.u[k].l, UNIT[k]); } return o; };
 R.set = (o, v) => { const gl = R.gl; for (const k in v) { const u = o.u[k]; if (!u) continue; const x = v[k]; switch (u.t) { case gl.FLOAT: x.length ? gl.uniform1fv(u.l, x) : gl.uniform1f(u.l, x); break; case gl.INT: gl.uniform1i(u.l, x); break; case gl.FLOAT_VEC2: gl.uniform2fv(u.l, x); break; case gl.FLOAT_VEC3: gl.uniform3fv(u.l, x); break; case gl.FLOAT_VEC4: gl.uniform4fv(u.l, x); break; case gl.FLOAT_MAT4: gl.uniformMatrix4fv(u.l, false, x); } } };
@@ -25,12 +25,12 @@ R.mesh = m => { const gl = R.gl, v = gl.createVertexArray(), b = gl.createBuffer
 
 R.programs = function* (low) {
   const q = `#define TAPS_B ${low ? 5 : 8}\n#define TAPS_S ${low ? 8 : 14}\n#define AO_N ${low ? 8 : 14}\n#define FOG_N ${low ? 9 : 15}\n#define MB_N ${low ? 8 : 16}\n#define MB_M ${low ? 6 : 10}\n`, F = (s, d = '') => HEAD + q + d + COMMON + s, c = '#define CLIP\n#undef TAPS_B\n#undef TAPS_S\n#define TAPS_B 4\n#define TAPS_S 5\n';
-  const L = { bake: [SH.fullVS, SH.bakeFS], ter: [SH.terVS, F(SH.terFS)], terR: [SH.terVS, F(SH.terFS, c)], obj: [SH.objVS, F(SH.objFS)], objG: [SH.objVS, F(SH.objFS, '#define GHOST\n')], objR: [SH.objVS, F(SH.objFS, c + '#define GHOST\n')], beam: [SH.beamVS, SH.beamFS], dep: [SH.objVS, SH.depthFS], sky: [SH.fullVS, F(SH.skyFS)], wat: [SH.watVS, F(SH.watFS)], part: [SH.parVS, F(SH.parFS)], stamp: [SH.stampVS, SH.stampFS], fog: [SH.fullVS, F(SH.fogFS)], bright: [SH.fullVS, SH.brightFS], blur: [SH.fullVS, SH.blurFS], mvCam: [SH.fullVS, SH.mvCamFS], mvObj: [SH.mvObjVS, SH.mvObjFS], mvTile: [SH.fullVS, SH.mvTileFS], mvNear: [SH.fullVS, SH.mvNearFS], mblur: [SH.fullVS, F(SH.mblurFS)], comp: [SH.fullVS, F(SH.compFS)], fxaa: [SH.fullVS, SH.fxaaFS] };
+  const L = { bake: [SH.fullVS, SH.bakeFS], ter: [SH.terVS, F(SH.terFS)], terR: [SH.terVS, F(SH.terFS, c)], obj: [SH.objVS, F(SH.objFS)], objG: [SH.objVS, F(SH.objFS, '#define GHOST\n')], objR: [SH.objVS, F(SH.objFS, c + '#define GHOST\n')], beam: [SH.beamVS, SH.beamFS], dep: [SH.objVS, SH.depthFS], sky: [SH.fullVS, F(SH.skyFS)], terE: [SH.terES, F(SH.terFS, c + '#undef CLIP\n#define ENVMAP\n')], objE: [SH.objES, F(SH.objFS, c + '#undef CLIP\n#define ENVMAP\n')], skyE: [SH.fullVS, F(SH.skyFS, '#define ENVMAP\n')], ray: [SH.fullVS, HEAD + `#define RAY_N ${low ? 20 : 36}\n` + SH.rayFS], wat: [SH.watVS, F(SH.watFS)], part: [SH.parVS, F(SH.parFS)], stamp: [SH.stampVS, SH.stampFS], fog: [SH.fullVS, F(SH.fogFS)], bright: [SH.fullVS, SH.brightFS], blur: [SH.fullVS, SH.blurFS], mvCam: [SH.fullVS, SH.mvCamFS], mvObj: [SH.mvObjVS, SH.mvObjFS], mvTile: [SH.fullVS, SH.mvTileFS], mvNear: [SH.fullVS, SH.mvNearFS], mblur: [SH.fullVS, F(SH.mblurFS)], comp: [SH.fullVS, F(SH.compFS)], fxaa: [SH.fullVS, SH.fxaaFS] };
   R.nP = Object.keys(L).length; const st = {}; for (const k in L) st[k] = R.start(...L[k]); R.P = {}; for (const k in st) { while (R.par && !R.gl.getProgramParameter(st[k].p, R.par.COMPLETION_STATUS_KHR)) yield 0; R.P[k] = R.finish(st[k]); yield 1; }
 };
-R.setup = ter => {
+R.setup = (ter, eN) => {
   const gl = R.gl, f16 = new Float32Array(ter.geo); R.low = false;
-  R.bind('tH', R.tex(N, N, gl.R32F, gl.RED, gl.FLOAT, ter.H, { lin: false, rep: true }));
+  R.bind('tH', R.tex(N, N, gl.RGBA32F, gl.RGBA, gl.FLOAT, ter.both, { lin: false, rep: true }));
   R.bind('tGeo', R.tex(N, N, gl.RGBA16F, gl.RGBA, gl.FLOAT, f16, { rep: true })); R.bind('tMat', R.tex(N, N, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, ter.mat, { rep: true, mip: true }));
   // detail texture array
   const S = 512, d = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + UNIT.tDet); gl.bindTexture(gl.TEXTURE_2D_ARRAY, d); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, S, S, 7); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, S, S); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(R.vao); R.use(R.P.bake);
@@ -42,6 +42,8 @@ R.setup = ter => {
   { const V = R.quad = gl.createVertexArray(); gl.bindVertexArray(V); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); }
   // shadow map, read twice: hardware compare for filtering, raw depth for the blocker search
   R.shN = 2048; R.shR = 66; const sm = R.tex(R.shN, R.shN, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null, { lin: false }); R.shF = R.fbo(null, sm); R.bind('tShC', sm); R.bind('tShD', sm); const mk = c => { const s = gl.createSampler(), f = c ? gl.LINEAR : gl.NEAREST; gl.samplerParameteri(s, gl.TEXTURE_MIN_FILTER, f); gl.samplerParameteri(s, gl.TEXTURE_MAG_FILTER, f); gl.samplerParameteri(s, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.samplerParameteri(s, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); if (c) { gl.samplerParameteri(s, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.samplerParameteri(s, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL); } return s; }; gl.bindSampler(UNIT.tShC, mk(1)); gl.bindSampler(UNIT.tShD, mk(0));
+  // the folded picture of the surroundings, with a blurrier copy per mip level for duller surfaces
+  { const n = R.eN = eN, I = R.hdr ? [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT] : [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE], rb = gl.createRenderbuffer(); R.env = R.tex(n, n, ...I, null, { mip: true }); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, n, n); R.fE = R.fbo(R.env, null, rb); }
   // scrolling tyre track map
   R.tN = 1024; R.tS = 96; const tk = R.tex(R.tN, R.tN, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, { rep: true }); R.tF = R.fbo(tk); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); R.bind('tTrk', tk); R.tC = null; R.stamps = [];
   R.sV = gl.createVertexArray(); gl.bindVertexArray(R.sV); R.sB = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, R.sB); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
@@ -55,7 +57,7 @@ R.resize = (w, h) => {
   const col = T(w, h), dep = T(w, h, [gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT], { lin: false }); R.fM = Fb(col, dep); R.bind('tCol', col); R.bind('tDepth', dep);
   const hw = R.hw = w >> 1, hh = R.hh = h >> 1, rf = T(hw, hh), rb = gl.createRenderbuffer(); old.push(['r', rb]); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, hw, hh); R.fR = Fb(rf, null, rb); R.bind('tRef', rf);
   const fg = T(hw, hh, I, { lin: false }); R.fF = Fb(fg); R.bind('tFog', fg);
-  const mk = s => { const a = T(Math.max(1, w / s | 0), Math.max(1, h / s | 0)), b = T(Math.max(1, w / s | 0), Math.max(1, h / s | 0)); return { a, b, fa: Fb(a), fb: Fb(b), w: Math.max(1, w / s | 0), h: Math.max(1, h / s | 0) }; }; R.b1 = mk(4); R.b2 = mk(16); R.col = col; R.bind('tB1', R.b1.a); R.bind('tB2', R.b2.a);
+  const mk = s => { const a = T(Math.max(1, w / s | 0), Math.max(1, h / s | 0)), b = T(Math.max(1, w / s | 0), Math.max(1, h / s | 0)); return { a, b, fa: Fb(a), fb: Fb(b), w: Math.max(1, w / s | 0), h: Math.max(1, h / s | 0) }; }; R.b1 = mk(4); R.b2 = mk(16); R.b3 = mk(4); R.col = col; R.bind('tB1', R.b1.a); R.bind('tB2', R.b2.a);
   R.ldr = T(w, h, [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE]); R.fL = Fb(R.ldr);
   // motion blur: the motion map, its fastest value per tile (K pixels wide, the longest half streak), and a second picture to blur into
   const K = R.mbK = Math.max(8, Math.round(h * .034)), tw = R.tw = Math.ceil(w / K), th = R.th = Math.ceil(h / K), mv = (a, b) => T(a, b, [gl.RGB10_A2, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV], { lin: false });
@@ -69,7 +71,9 @@ function drawTracks(cx, cz) { const gl = R.gl, px = R.tS / R.tN, n = R.tN, c = [
   R.tC = c; if (R.stamps.length) { const v = []; for (const q of R.stamps) { const m = q.p, u = m.map(p => [p[0] / R.tS, p[1] / R.tS]); if (Math.max(Math.abs(m[0][0] - cx), Math.abs(m[0][1] - cz)) > R.tS / 2 - 3) continue; const bx = Math.floor(u[0][0]), bz = Math.floor(u[0][1]); const w = u.map(p => [p[0] - bx, p[1] - bz]); const X = w.map(p => p[0]), Z = w.map(p => p[1]), ox = Math.max(...X) > 1 ? [0, -1] : Math.min(...X) < 0 ? [0, 1] : [0], oz = Math.max(...Z) > 1 ? [0, -1] : Math.min(...Z) < 0 ? [0, 1] : [0]; const e = [[-1, q.s], [1, q.s], [1, q.e], [-1, q.e]]; for (const a of ox) for (const b of oz) for (const i of [0, 1, 2, 0, 2, 3]) v.push(w[i][0] + a, w[i][1] + b, ...e[i]); } R.stamps.length = 0;
     if (v.length) { R.use(R.P.stamp, { uK: 0 }); gl.bindVertexArray(R.sV); gl.bindBuffer(gl.ARRAY_BUFFER, R.sB); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STREAM_DRAW); gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.TRIANGLES, 0, v.length / 4); gl.blendEquation(gl.FUNC_ADD); gl.disable(gl.BLEND); } }
 }
-// scene: {cam, tgt, fov, up, time, fx[11], splitI, splitX, draws:[{mesh, m, pm, au, gh}], nPart, nBeam, lights:[{p, r, c}], was:{cam, tgt, fov}, shut, focus}
+// scene: {cam, tgt, fov, up, time, fx[18], splitI, splitX, draws:[{mesh, m, pm, au, gh}], nPart, nBeam, lights:[{p, r, c}], was:{cam, tgt, fov}, shut, focus, env:{p, own}, rings}
+// rings paints the clipmap levels in different colours
+// env is where the reflections are taken from; draws marked with the same own are left out, so a buggy does not reflect its own inside
 // lo is a lighter mesh for shadows and mirrors, sm marks small parts they can leave out. A car body has c2, its second colour, and br, how bright its brake lamps are. A draw with au glows in that colour; gh above .5 makes it see-through; pm is where it was one frame ago
 // was is the last frame's camera, shut is how many frames the shutter stays open. Leave was out for no motion blur
 R.render = s => {
@@ -79,11 +83,14 @@ R.render = s => {
   // shadow camera, snapped to whole texels so edges do not crawl
   const f = norm([s.tgt[0] - s.cam[0], 0, s.tgt[2] - s.cam[2]]), c = add(s.focus, f, R.shR * .42), sz = norm(SUN), sx = norm(cross([0, 1, 0], sz)), sy = cross(sz, sx), tx = 2 * R.shR / R.shN, a = Math.round(dot(c, sx) / tx) * tx, b = Math.round(dot(c, sy) / tx) * tx, z = dot(c, sz), r = 1 / R.shR;
   const SV = new Float32Array([sx[0] * r, sy[0] * r, -sz[0] / 150, 0, sx[1] * r, sy[1] * r, -sz[1] / 150, 0, sx[2] * r, sy[2] * r, -sz[2] / 150, 0, -a * r, -b * r, z / 150, 1]);
-  const U = { uSun: SUN, uCam: s.cam, uTime: s.time, uFX: s.fx, uSplitI: s.splitI, uSplitX: s.splitX * w, uShVP: SV, uShR: R.shR, uLakeP: [LAKE.x, LAKE.z, LAKE.r + 30], uVP: VP, uTrk: [s.focus[0], s.focus[2], R.tS], uFocus: [s.cam[0], s.cam[2]], uHalf: R.half, uGlow: 7, uPL: new Float32Array(12), uPC: new Float32Array(9) };
+  const U = { uSun: SUN, uCam: s.cam, uTime: s.time, uFX: s.fx, uSplitI: s.splitI, uSplitX: s.splitX * w, uShVP: SV, uShR: R.shR, uLakeP: [LAKE.x, LAKE.z, LAKE.r + 30], uVP: VP, uTrk: [s.focus[0], s.focus[2], R.tS], uFocus: [s.cam[0], s.cam[2]], uHalf: R.half, uGlow: 7, uPL: new Float32Array(12), uPC: new Float32Array(9), uEnv: [0, 0, 0, 0], uEro: s.fx[15], uRings: 0 };
   (s.lights || []).slice(0, 3).forEach((l, i) => { U.uPL.set([...l.p, l.r], i * 4); U.uPC.set(l.c, i * 3); });
   const Z = [0, 0, 0, 0], Z3 = [0, 0, 0], soft = d => d.gh > .5, solid = d => !soft(d), plain = d => solid(d) && !d.au, glow = d => solid(d) && d.au;
   const objs = (prog, u, pl, want, lo) => { R.use(prog, u); for (const d of s.draws) { if (!want(d) || lo && d.sm) continue; const M = lo && d.lo || d.mesh; if (prog.u.uAura) { gl.uniform4fv(prog.u.uAura.l, d.au || Z); gl.uniform1f(prog.u.uGhost.l, d.gh || 0); } if (prog.u.uC2) { gl.uniform3fv(prog.u.uC2.l, d.c2 || Z3); gl.uniform1f(prog.u.uBrk.l, d.br || 0); } const c = d.m === M4.I ? d.mesh.c : [d.m[12], d.m[13] + 1, d.m[14]]; if (!inside(pl, c, d.mesh.r + (d.m === M4.I ? 0 : 1.5))) continue; gl.uniformMatrix4fv(prog.u.uM.l, false, d.m); if (prog.u.uPM) gl.uniformMatrix4fv(prog.u.uPM.l, false, d.pm); gl.bindVertexArray(M.v); gl.drawArrays(gl.TRIANGLES, 0, M.n); } };
-  const terrain = (prog, u) => { R.use(prog, u); const p = [s.cam[0], s.cam[2]]; for (let l = 0; l < 5; l++) { const q = 1 << l, g = l ? R.g1 : R.g0; gl.uniform3f(prog.u.uLvl.l, Math.floor(p[0] / (2 * q)) * 2 * q, Math.floor(p[1] / (2 * q)) * 2 * q, q); gl.bindVertexArray(g.V); gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0); } };
+  const terrain = (prog, u, e = s.cam, l0 = 0) => { R.use(prog, u); const p = [e[0], e[2]]; for (let l = l0; l < 5; l++) { const q = 1 << l, g = l > l0 ? R.g1 : R.g0; gl.uniform3f(prog.u.uLvl.l, Math.floor(p[0] / (2 * q)) * 2 * q, Math.floor(p[1] / (2 * q)) * 2 * q, q); gl.bindVertexArray(g.V); gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0); } };
+  // Two effects change the shape of the ground, which a single pixel cannot do. When one of them is being compared, the ground is drawn twice, once for each side of the line.
+  const ground = (prog, u) => { const cut = s.splitI === 15 || s.splitI === 17 ? Math.round(s.splitX * w) : 0, side = (x0, x1, off) => { if (x1 <= x0) return; if (cut) { gl.enable(gl.SCISSOR_TEST); gl.scissor(x0, 0, x1 - x0, h); } const ero = off && s.splitI === 15 ? 0 : s.fx[15], clip = off && s.splitI === 17 ? 0 : s.fx[17], v = { ...u, uEro: ero, uRings: s.rings && clip ? 1 : 0 };
+      if (clip) terrain(prog, v); else { R.use(prog, { ...v, uLvl: [Math.floor(s.cam[0] / 32) * 32, Math.floor(s.cam[2] / 32) * 32, 16], uHalf: 1e4, uRings: s.rings ? 2 : 0 }); gl.bindVertexArray(R.g0.V); gl.drawElements(gl.TRIANGLES, R.g0.n, gl.UNSIGNED_SHORT, 0); } gl.disable(gl.SCISSOR_TEST); }; side(0, cut || 0, 1); side(cut, w, 0); };
   const full = (prog, u) => { R.use(prog, u); gl.bindVertexArray(R.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); }, to = (f, a, b) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, a, b); };
   const skyAt = u => { gl.depthFunc(gl.LEQUAL); full(P.sky, u); gl.depthFunc(gl.LESS); };
   if (s.nPart) { gl.bindBuffer(gl.ARRAY_BUFFER, R.pB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, R.pD, 0, s.nPart * 10); } if (s.nBeam) { gl.bindBuffer(gl.ARRAY_BUFFER, R.bB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, R.bD, 0, s.nBeam * 12); }
@@ -93,8 +100,13 @@ R.render = s => {
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
   to(R.shF, R.shN, R.shN); gl.clear(gl.DEPTH_BUFFER_BIT); if (s.fx[4]) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); objs(P.dep, { uVP: SV, uTime: s.time }, planes(SV), solid, 1); gl.disable(gl.POLYGON_OFFSET_FILL); }
   const PL = planes(VP), lake = Math.hypot(s.cam[0] - LAKE.x, s.cam[2] - LAKE.z) < 420 && inside(PL, [LAKE.x, 0, LAKE.z], LAKE.r + 12);
-  if (lake && s.fx[6]) { const mir = new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), rv = M4.mul(VP, mir), u = { ...U, uCam: [s.cam[0], -s.cam[1], s.cam[2]], uVP: rv, uInv: M4.inv(rv), uSplitX: -1, uFX: [...s.fx.slice(0, 9), 0, 0] }; to(R.fR, hw, hh); gl.clear(gl.DEPTH_BUFFER_BIT); objs(P.objR, u, planes(rv), solid, 1); terrain(P.terR, u); skyAt(u); if (!R.lowQ) { blend(true); airy(P.objR, u, planes(rv), -1); blend(false); } }
-  to(R.fM, w, h); gl.clear(gl.DEPTH_BUFFER_BIT); objs(P.obj, U, PL, plain); if (s.draws.some(glow)) objs(P.objG, U, PL, glow); terrain(P.ter, U); skyAt({ ...U, uInv: inv });
+  if (lake && s.fx[6]) { const mir = new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), rv = M4.mul(VP, mir), u = { ...U, uCam: [s.cam[0], -s.cam[1], s.cam[2]], uVP: rv, uInv: M4.inv(rv), uSplitX: -1, uFX: s.fx.map((v, i) => i === 9 || i === 10 || i === 11 || i === 12 ? 0 : v) }; to(R.fR, hw, hh); gl.clear(gl.DEPTH_BUFFER_BIT); objs(P.objR, u, planes(rv), solid, 1); terrain(P.terR, u); skyAt(u); if (!R.lowQ) { blend(true); airy(P.objR, u, planes(rv), -1); blend(false); } }
+  if (s.env && (s.fx[11] || s.fx[12])) {
+    if (!R.lowQ || R.frame & 1 || !R.eP) { const e = R.eP = s.env.p.slice(), u = { ...U, uCam: e, uEP: e, uES: R.eN, uFocus: [e[0], e[2]], uSplitX: -1 }, close = d => solid(d) && !(d.own >= 0 && d.own === s.env.own) && Math.hypot((d.m === M4.I ? d.mesh.c[0] : d.m[12]) - e[0], (d.m === M4.I ? d.mesh.c[2] : d.m[14]) - e[2]) < 40 + d.mesh.r;
+      to(R.fE, R.eN, R.eN); gl.clear(gl.DEPTH_BUFFER_BIT); objs(P.objE, u, [], close, 1); terrain(P.terE, u, e, 1); gl.depthFunc(gl.LEQUAL); full(P.skyE, u); gl.depthFunc(gl.LESS); R.bind('tEnv', R.env); gl.generateMipmap(gl.TEXTURE_2D); }
+    R.bind('tEnv', R.env); U.uEnv = [...R.eP, Math.log2(R.eN)];
+  }
+  to(R.fM, w, h); gl.clear(gl.DEPTH_BUFFER_BIT); objs(P.obj, U, PL, plain); if (s.draws.some(glow)) objs(P.objG, U, PL, glow); ground(P.ter, U); skyAt({ ...U, uInv: inv });
   blend(true);
   if (lake) { R.use(P.wat, { ...U, uLake: [LAKE.x, LAKE.z, LAKE.r + 26] }); gl.bindVertexArray(R.quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
   // [FX 11] motion blur goes in before the dust, sparks and glows, which move with the buggies and stay crisp
@@ -103,14 +115,17 @@ R.render = s => {
     const rel = q => M4.look(sub(q.cam, s.cam), sub(q.tgt, s.cam), s.up), p0 = M4.persp(s.was.fov, as, .18, 2600), u = { uK: R.mbK, uS: [w * .25 * s.shut, h * .25 * s.shut], uPx: [1 / w, 1 / h] }, step = (prog, src, f, a, b, v) => { to(f, a, b); R.bind('tA', src); full(prog, v); };
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); to(R.fV, w, h); full(P.mvCam, { ...u, uRe: M4.mul(M4.mul(p0, rel(s.was)), M4.inv(M4.mul(pr, rel(s)))) });
     to(R.fVd, w, h); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -1); objs(P.mvObj, { ...u, uVP: VP, uPVP: M4.mul(p0, M4.look(s.was.cam, s.was.tgt, s.up)), uTime: s.time }, PL, d => solid(d) && d.pm); gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthFunc(gl.LESS); gl.disable(gl.DEPTH_TEST);
-    step(P.mvTile, R.vel, R.f1, R.tw, h, { uD: [1, 0], uT: R.mbK }); step(P.mvTile, R.t1, R.f2, R.tw, R.th, { uD: [0, 1], uT: R.mbK }); step(P.mvNear, R.t2, R.f3, R.tw, R.th);
-    R.bind('tCol', R.col); step(P.mblur, R.t3, R.fB, w, h, { ...U, ...u }); gl.enable(gl.DEPTH_TEST); blend(true);
+    R.bind('tVel', R.vel); step(P.mvTile, R.vel, R.f1, R.tw, h, { uD: [1, 0], uT: R.mbK }); step(P.mvTile, R.t1, R.f2, R.tw, R.th, { uD: [0, 1], uT: R.mbK }); step(P.mvNear, R.t2, R.f3, R.tw, R.th);
+    R.bind('tCol', R.col); R.bind('tVel', R.vel); step(P.mblur, R.t3, R.fB, w, h, { ...U, ...u }); gl.enable(gl.DEPTH_TEST); blend(true);
   }
   airy(P.objG, U, PL, 1);
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(true);
   to(R.fF, hw, hh); full(P.fog, { ...U, uInv: inv, uPx: [1 / w, 1 / h], uProj: .5 / Math.tan(s.fov / 2) });
   const bl = (src, B, t, sw, sh) => { to(B.fa, B.w, B.h); R.bind('tA', src); full(P.bright, { uPx: [1 / sw, 1 / sh], uT: t }); to(B.fb, B.w, B.h); R.bind('tA', B.a); full(P.blur, { uD: [1 / B.w, 0] }); to(B.fa, B.w, B.h); R.bind('tA', B.b); full(P.blur, { uD: [0, 1 / B.h] }); };
   R.bind('tB1', null); R.bind('tB2', null); bl(col, R.b1, 1.5, w, h); bl(R.b1.a, R.b2, 0, R.b1.w, R.b1.h); R.bind('tB1', R.b1.a); R.bind('tB2', R.b2.a);
-  R.bind('tCol', col); to(R.fL, w, h); full(P.comp, { ...U, uInv: inv, uHPx: [1 / hw, 1 / hh] });
+  // [FX 15] sun rays, drawn small and blurred because they are soft anyway
+  { const q = SUN, g = [0, 1, 2, 3].map(k => VP[k] * q[0] + VP[4 + k] * q[1] + VP[8 + k] * q[2]), on = s.fx[14] && g[3] > .05, S = on ? [g[0] / g[3] * .5 + .5, g[1] / g[3] * .5 + .5] : [0, 0], off = Math.max(Math.abs(S[0] - .5), Math.abs(S[1] - .5)), pw = on ? sstep(1.15, .55, off) : 0; R.bind('tCol', col); to(R.b3.fa, R.b3.w, R.b3.h);
+    if (pw > 0) { full(P.ray, { uSS: [...S, pw], uAs: [as, 1] }); to(R.b3.fb, R.b3.w, R.b3.h); R.bind('tA', R.b3.a); full(P.blur, { uD: [.6 / R.b3.w, 0] }); to(R.b3.fa, R.b3.w, R.b3.h); R.bind('tA', R.b3.b); full(P.blur, { uD: [0, .6 / R.b3.h] }); } else { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } R.bind('tRay', R.b3.a); }
+  to(R.fL, w, h); full(P.comp, { ...U, uInv: inv, uHPx: [1 / hw, 1 / hh] });
   to(null, w, h); R.bind('tA', R.ldr); full(P.fxaa, { uPx: [1 / w, 1 / h] }); R.bind('tA', null);
 };

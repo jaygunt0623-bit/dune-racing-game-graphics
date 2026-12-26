@@ -53,6 +53,7 @@ function buildTerrain() {
     h = lerp(h, 2.2, sstep(190, 100, dl)); h = lerp(h, -2.7 + .8 * mid, sstep(LAKE.r, LAKE.r * .42, dl));
     H[z * N + x] = h;
   }
+  const H0 = new Float32Array(H), flow = erode(H, rockM); // before and after the rain
   // smooth height profile along the track, then blend the dunes down to it
   const T = TRACK, th = new Float32Array(T.n); for (let i = 0; i < T.n; i++) th[i] = H[(T.z[i] | 0) * N + (T.x[i] | 0)];
   for (let i = 0; i < T.n; i++) { let s = 0, w = 0; for (let k = -16; k <= 16; k++) { const g = Math.exp(-k * k / 60); s += g * Math.max(th[(i + k + T.n) % T.n], -.5); w += g; } T.h[i] = Math.max(s / w, -.46); }
@@ -63,9 +64,9 @@ function buildTerrain() {
   for (let i = 0; i < T.n; i++) for (let z = Math.max(0, T.z[i] - R | 0); z < T.z[i] + R; z++) for (let x = Math.max(0, T.x[i] - R | 0); x < T.x[i] + R; x++) { const d = (x - T.x[i]) ** 2 + (z - T.z[i]) ** 2, o = z * N + x; if (d < near[o]) { near[o] = d; idx[o] = i; } }
   const trk = new Float32Array(N * N);
   for (let o = 0; o < N * N; o++) if (near[o] < R * R) { const i = idx[o], x = o % N, z = o / N | 0, a = (x - T.x[i]) * T.dx[i] + (z - T.z[i]) * T.dz[i], l = Math.abs((x - T.x[i]) * T.dz[i] - (z - T.z[i]) * T.dx[i]); const j = (i + (a > 0 ? 1 : T.n - 1)) % T.n, h = lerp(T.h[i], T.h[j], clamp(Math.abs(a) / T.step, 0, 1));
-    const rk = rockM[o], w = sstep(lerp(38, 21, rk), T.half + 2, l); H[o] = lerp(H[o], h, w); rockM[o] *= 1 - w; trk[o] = sstep(T.half + 1.5, T.half - 2.5, l + 1.6 * G(x / N * 128, z / N * 128, 128)); }
+    const rk = rockM[o], w = sstep(lerp(38, 21, rk), T.half + 2, l); H[o] = lerp(H[o], h, w); H0[o] = lerp(H0[o], h, w); flow[o] *= 1 - w; rockM[o] *= 1 - w; trk[o] = sstep(T.half + 1.5, T.half - 2.5, l + 1.6 * G(x / N * 128, z / N * 128, 128)); }
   // level paddock beside the start line
-  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const o = z * N + x, d = Math.hypot(x - PAD.x, z - PAD.z); if (d < 46 && near[o] > 100) H[o] = lerp(H[o], T.h[6] + .1, sstep(46, 19, d) * sstep(10.5, 17, Math.sqrt(near[o]))); }
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const o = z * N + x, d = Math.hypot(x - PAD.x, z - PAD.z); if (d < 46 && near[o] > 100) { const w = sstep(46, 19, d) * sstep(10.5, 17, Math.sqrt(near[o])); H[o] = lerp(H[o], T.h[6] + .1, w); H0[o] = lerp(H0[o], T.h[6] + .1, w); flow[o] *= 1 - w; } }
   // sweep shadows toward the light: S = height of the shadow volume above each point
   const S = new Float32Array(H), dzs = SUN[2] / Math.abs(SUN[0]), drop = SUN[1] / Math.abs(SUN[0]), sx = SUN[0] < 0 ? 1 : -1;
   for (let p = 0; p < N * 1.6; p++) { const x = ((sx > 0 ? p : N - 1 - p) % N + N) % N, xp = (x - sx + N) % N;
@@ -76,7 +77,25 @@ function buildTerrain() {
   for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const o = z * N + x, hx = (H[z * N + (x + 1) % N] - H[z * N + (x + N - 1) % N]) / 2, hz = (H[((z + 1) % N) * N + x] - H[((z + N - 1) % N) * N + x]) / 2, l = 1 / Math.hypot(hx, 1, hz), i = o * 4;
     geo[i] = -hx * l; geo[i + 1] = -hz * l; geo[i + 2] = S[o]; geo[i + 3] = H[o];
     const mid = G(x / N * 8, z / N * 8, 8) * 14 + 3 * G(x / N * 60, z / N * 60, 60); mat[i] = trk[o] * 255; mat[i + 1] = 255 * sstep(SALT.r + 2, SALT.r - 14, Math.hypot(x - SALT.x, z - SALT.z) + mid) * (1 - trk[o] * .55); mat[i + 2] = 255 * clamp(rockM[o] * 1.3, 0, 1); mat[i + 3] = 255 * clamp(1 - (blur[o] - H[o]) * .13, .35, 1); }
-  return { H, geo, mat };
+  const both = new Float32Array(N * N * 4); for (let o = 0; o < N * N; o++) { both[o * 4] = H[o]; both[o * 4 + 1] = H0[o]; both[o * 4 + 2] = flow[o]; }
+  return { H, both, geo, mat };
+}
+// Hydraulic erosion: thousands of raindrops roll downhill. A fast drop picks up sand, a slow one drops it again,
+// so gullies cut into the slopes and fans of sediment build up at the bottom. Returns where the water ran.
+function erode(H, rock) {
+  const rnd = RNG(2024), W = N - 1, start = H.slice(), wet = new Float32Array(N * N), at = (x, z) => (z & W) * N + (x & W), R = 2, brush = []; let sum = 0;
+  for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) { const w = Math.max(0, R + .3 - Math.hypot(x, z)); if (w > 0) { brush.push([x, z, w]); sum += w; } } for (const b of brush) b[2] /= sum;
+  for (let n = 0; n < 95000; n++) { let x = rnd() * N, z = rnd() * N, dx = 0, dz = 0, v = 1, water = 1, load = 0;
+    for (let s = 0; s < 46; s++) { const X = Math.floor(x), Z = Math.floor(z), u = x - X, t = z - Z, a = at(X, Z), b = at(X + 1, Z), c = at(X, Z + 1), d = at(X + 1, Z + 1), h = (H[a] * (1 - u) + H[b] * u) * (1 - t) + (H[c] * (1 - u) + H[d] * u) * t;
+      if (h < -.4) break; const gx = (H[b] - H[a]) * (1 - t) + (H[d] - H[c]) * t, gz = (H[c] - H[a]) * (1 - u) + (H[d] - H[b]) * u; dx = dx * .25 - gx * .75; dz = dz * .25 - gz * .75; const l = Math.hypot(dx, dz); if (l < 1e-4) break; dx /= l; dz /= l; x += dx; z += dz;
+      const X2 = Math.floor(x), Z2 = Math.floor(z), u2 = x - X2, t2 = z - Z2, h2 = (H[at(X2, Z2)] * (1 - u2) + H[at(X2 + 1, Z2)] * u2) * (1 - t2) + (H[at(X2, Z2 + 1)] * (1 - u2) + H[at(X2 + 1, Z2 + 1)] * u2) * t2, fall = h2 - h, can = Math.max(-fall, .012) * v * water * 7;
+      if (load > can || fall > 0) { const q = fall > 0 ? Math.min(fall, load) : (load - can) * .28; load -= q; H[a] += q * (1 - u) * (1 - t); H[b] += q * u * (1 - t); H[c] += q * (1 - u) * t; H[d] += q * u * t; }
+      else { const q = Math.min((can - load) * .42 * (1 - .45 * rock[a]), -fall); load += q; for (const [i, j, w] of brush) H[at(X + i, Z + j)] -= q * w; }
+      wet[a] += water * Math.min(1, -fall > 0 ? -fall * 2.5 : 0); v = Math.sqrt(Math.max(.1, v * v - fall * 1.6)); water *= .972; } }
+  // settle the heaps the drops left behind: only ground that gained sand is smoothed, so the gullies stay sharp
+  for (let p = 0; p < 7; p++) { const o = H.slice(); for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const i = z * N + x, k = sstep(-.05, .25, o[i] - start[i]); if (k > 0) H[i] = lerp(o[i], (o[at(x + 1, z)] + o[at(x - 1, z)] + o[at(x, z + 1)] + o[at(x, z - 1)]) / 4, k * .85); } }
+  // a light blur turns single drop paths into channels
+  const out = new Float32Array(N * N); for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { let s = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += wet[at(x + i, z + j)] * (i || j ? 1 : 3); out[z * N + x] = 1 - Math.exp(-s / 11 * .42); } return out;
 }
 let HM; // height lookup, same bilinear rule as the vertex shader
 function hAt(x, z) { const X = Math.floor(x), Z = Math.floor(z), u = x - X, v = z - Z, a = X & 1023, b = X + 1 & 1023, c = (Z & 1023) * N, d = (Z + 1 & 1023) * N; return lerp(lerp(HM[c + a], HM[c + b], u), lerp(HM[d + a], HM[d + b], u), v); }
@@ -150,7 +169,7 @@ function buildProps() {
     for (const o of [-.5, 0, .5]) { const d = s * .16, X = o; for (const v of [1, -1]) g.quad([X - d - .10, 1.25 + v * .36, .045], [X - d + .10, 1.25 + v * .36, .045], [X + d + .10, 1.25, .045], [X + d - .10, 1.25, .045]); } g.m = null; }
 
   // oasis: palms, stones, sunken columns, half-drowned wreck
-  const palms = []; function palm(x, z, H) { palms.push([x, z, H]); const y = hAt(x, z), g = cell(x, z), a = rnd() * 6.28, L = H * (.12 + rnd() * .2), top = [Math.cos(a) * L, H, Math.sin(a) * L]; g.at(x, y, z); g.mat(C.bark, .95, 0, 9, .5); const pts = [], rs = []; for (let i = 0; i <= 18; i++) { const u = i / 18; pts.push([top[0] * u * u, H * u - .4, top[2] * u * u]); rs.push(lerp(.30, .15, Math.sqrt(u)) * (i % 2 ? 1.13 : .93)); } g.tube(pts, rs, 9); top[1] -= .45;
+  const palms = []; function palm(x, z, H) { const y = hAt(x, z), g = cell(x, z), a = rnd() * 6.28, L = H * (.12 + rnd() * .2); palms.push([x + Math.cos(a) * L, z + Math.sin(a) * L, H, y]); const top = [Math.cos(a) * L, H, Math.sin(a) * L]; g.at(x, y, z); g.mat(C.bark, .95, 0, 9, .5); const pts = [], rs = []; for (let i = 0; i <= 18; i++) { const u = i / 18; pts.push([top[0] * u * u, H * u - .4, top[2] * u * u]); rs.push(lerp(.30, .15, Math.sqrt(u)) * (i % 2 ? 1.13 : .93)); } g.tube(pts, rs, 9); top[1] -= .45;
     const nf = 17; for (let f = 0; f < nf; f++) { const b = f * 2.4 + rnd() * .3, up = lerp(1.05, -.25, f / nf), len = H * .16 + 2.6 + rnd() * .7, dir = [Math.cos(b), 0, Math.sin(b)], sd = [-dir[2], 0, dir[0]], P = u => add(add(top, dir, len * u * Math.cos(up * (1 - u * .5))), [0, 1, 0], len * (Math.sin(up) * u - .62 * u * u * u)); const c = C.leaf.map(v => v * (.7 + rnd() * .7)); g.mat(c, .55, 0, 7, .9); const ns = 13; for (let k = 0; k < ns; k++) { const u = k / ns, U = (k + 1) / ns, p = P(u), q = P(U), w = (.25 + .95 * Math.sin(Math.PI * Math.min(1, U * .93 + .07))) * .72; for (const s of [1, -1]) { const tip = add(add(add(q, sd, s * w), dir, .32), [0, 1, 0], -w * .42); g.tri(p, q, tip, [[u, 0], [U, 0], [1.6 * U, 0]]); } } }
     g.m = null; col.push([x, z, .45]); }
   for (let i = 0, k = 0; i < 400 && k < 30; i++) { const a = rnd() * 6.28, r = 74 + rnd() * 44, x = LAKE.x + Math.cos(a) * r, z = LAKE.z + Math.sin(a) * r, h = hAt(x, z); if (h < .15 || h > 3.4 || trackDist(x, z) < T.half + 4.5) continue; palm(x, z, 6.5 + rnd() * 5.5); if (rnd() < .5 && trackDist(x + 2, z + 1.4) > T.half + 4.5) palm(x + 2, z + 1.4, 5 + rnd() * 4); k++; }

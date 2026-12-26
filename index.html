@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Dune rally racer</title>
-<meta name="claude:search" content="A 3D desert buggy racing game that runs in the browser. Pick one of six buggies, each with its own special power (fire trail, sandstorm, wings, ghost, lightning, shield), and race over dunes, under a rock arch and through an oasis. An effects lab shows eleven real-time graphics techniques (procedural noise, normal maps, roughness, ambient occlusion, soft shadows, subsurface scattering, reflections, caustics, rim light, volumetric fog, per-object motion blur) with switches and a draggable before and after line. Also a WebGL shader demo or off-road kart racer.">
+<meta name="claude:search" content="A 3D desert buggy racing game that runs in the browser. Pick one of six buggies, each with its own special power (fire trail, sandstorm, wings, ghost, lightning, shield), and race over dunes, under a rock arch and through an oasis. An effects lab shows eighteen real-time graphics techniques (procedural noise, normal maps, roughness, ambient occlusion, soft shadows, subsurface scattering, reflections, caustics, rim light, volumetric fog, per-object motion blur, dynamic reflections, image based lighting, Rayleigh scattering, crepuscular rays, hydraulic erosion, texture splatting, geometry clipmaps) with switches and a draggable before and after line. Also a WebGL shader demo or off-road kart racer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700;800&family=Saira:wght@400;500;600&display=swap">
 <style>
@@ -60,7 +60,7 @@ body.touch #touch{display:flex}body.touch #spd{bottom:100px;width:auto;padding:6
 #res{position:fixed;inset:0;display:grid;place-items:center;padding:16px;overflow:auto;background:#1c0d0666}#res>div{width:min(460px,100%);padding:22px}
 #res h2{font:800 46px/1 var(--d);margin:0 0 12px}#res table{width:100%;border-collapse:collapse;margin-bottom:18px;font-variant-numeric:tabular-nums}#res td{padding:7px 4px;border-top:1px solid var(--line)}#res td:last-child{text-align:right}#res tr.me{font-weight:700;color:var(--red)}
 #load{position:fixed;inset:0;background:#c9752f;color:#1c0d06;display:grid;place-content:center;text-align:center;padding:24px;gap:14px}#load b{font:800 64px/.9 var(--d)}#load i{display:block;height:10px;border:2px solid #1c0d06;border-radius:3px;overflow:hidden}#load i:before{content:"";display:block;height:100%;width:calc(var(--p,0)*100%);background:#1c0d06}
-@media(max-width:640px){#map{width:96px;height:96px}#tools{top:118px;width:96px}#stat div{padding:0 9px}#stat b{font-size:21px}#info{padding:10px 14px 12px;grid-template-columns:1fr}#info h2{font-size:26px}#info p{font-size:15px;line-height:1.35}#info p+p{font-size:14px}#knob,#split span{margin-top:-60px}}
+@media(max-width:640px){#msg{top:232px}#map{width:96px;height:96px}#tools{top:118px;width:96px}#stat div{padding:0 9px}#stat b{font-size:21px}#info{padding:10px 14px 12px;grid-template-columns:1fr}#info h2{font-size:26px}#info p{font-size:15px;line-height:1.35}#info p+p{font-size:14px}#knob,#split span{margin-top:-60px}}
 @media(max-height:560px){#info p+p,.keys{display:none}#menu h1{font-size:52px}#info h2{font-size:24px}#cells button{min-height:52px}#tools{flex-direction:row;top:14px;right:156px;width:auto}}
 </style></head><body>
 <canvas id="gl" tabindex="0" aria-label="Race view"></canvas>
