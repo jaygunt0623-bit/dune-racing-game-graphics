@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Dune rally racer</title>
-<meta name="claude:search" content="A 3D desert buggy racing game that runs in the browser. Pick one of six buggies, each with its own special power (fire trail, sandstorm, wings, ghost, lightning, shield), and race over dunes, under a rock arch and through an oasis. An effects lab shows ten real-time graphics techniques (procedural noise, normal maps, roughness, ambient occlusion, soft shadows, subsurface scattering, reflections, caustics, rim light, volumetric fog) with switches and a draggable before and after line. Also a WebGL shader demo or off-road kart racer.">
+<meta name="claude:search" content="A 3D desert buggy racing game that runs in the browser. Pick one of six buggies, each with its own special power (fire trail, sandstorm, wings, ghost, lightning, shield), and race over dunes, under a rock arch and through an oasis. An effects lab shows eleven real-time graphics techniques (procedural noise, normal maps, roughness, ambient occlusion, soft shadows, subsurface scattering, reflections, caustics, rim light, volumetric fog, per-object motion blur) with switches and a draggable before and after line. Also a WebGL shader demo or off-road kart racer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700;800&family=Saira:wght@400;500;600&display=swap">
 <style>
@@ -46,7 +46,7 @@ body.touch #touch{display:flex}body.touch #spd{bottom:100px;width:auto;padding:6
 /* lab */
 #lab{position:fixed;inset:0;pointer-events:none}
 #sheet{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;width:min(1080px,calc(100% - 24px));pointer-events:auto;overflow:hidden}
-#cells{display:grid;grid-template-columns:repeat(10,minmax(86px,1fr));overflow-x:auto;border-bottom:2px solid var(--ink);scrollbar-width:thin}
+#cells{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(86px,1fr);overflow-x:auto;border-bottom:2px solid var(--ink);scrollbar-width:thin}
 #cells button{border:0;border-right:1px solid var(--line);border-radius:0;background:none;padding:8px 6px;min-height:66px;font:600 14px/1.15 Saira,sans-serif;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:4px}
 #cells button b{font:800 20px/1 var(--d)}#cells button.off{color:#6a6257;text-decoration:line-through}#cells button[aria-current=true]{background:var(--teal);color:#fff}
 #cells button:focus-visible{outline-offset:-4px;box-shadow:none;outline-color:var(--red)}
@@ -83,7 +83,7 @@ body.touch #touch{display:flex}body.touch #spd{bottom:100px;width:auto;padding:6
   <div id="garage"><div id="karts" role="group" aria-label="Choose your buggy"></div><p><b id="kP"></b><span id="kT"></span></p></div>
   <div class="row"><button id="bRace" class="go big">Start race</button><button id="bLab2" class="big">Effects lab</button><button id="bQuit" class="big" hidden>Change buggy</button></div>
   <div class="row" style="margin-top:16px"><span class="opt"><span>Laps</span><span class="seg" id="sLaps"></span></span><span class="opt"><span>Graphics</span><span class="seg" id="sQ"></span></span><span class="opt"><span>Sound</span><span class="seg" id="sSnd"></span></span></div>
-  <div class="keys"><span><b>W A S D</b>or arrows to drive</span><span><b>Space</b>drift</span><span><b>Shift</b>boost</span><span><b>E</b>special power</span><span><b>R</b>reset</span><span><b>C</b>camera</span><span><b>P</b>pause</span><span><b>1 to 0</b>effects on or off</span></div>
+  <div class="keys"><span><b>W A S D</b>or arrows to drive</span><span><b>Space</b>drift</span><span><b>Shift</b>boost</span><span><b>E</b>special power</span><span><b>R</b>reset</span><span><b>C</b>camera</span><span><b>P</b>pause</span><span><b>1 to 0</b>effects on or off</span><span><b>B</b>motion blur</span></div>
 </div>
 <div id="res" hidden><div class="paper"><h2 id="rT"></h2><table><tbody id="rB"></tbody></table><div class="row"><button id="rAgain" class="go">Race again</button><button id="rGar">Change buggy</button><button id="rLab">Effects lab</button></div></div></div>
 <div id="load"><b>Dune rally</b><span id="lTxt">Shaping the dunes</span><i id="lBar"></i></div>

@@ -1,4 +1,4 @@
-// All GPU programs. The ten effects are tagged [FX 1] ... [FX 10] so you can find each one.
+// All GPU programs. The eleven effects are tagged [FX 1] ... [FX 11] so you can find each one.
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2DShadow;
 `;
@@ -7,7 +7,7 @@ precision highp float; precision highp int; precision highp sampler2DArray; prec
 const COMMON = `
 const float W=1024.;
 uniform vec3 uSun,uCam; uniform float uTime;
-uniform float uFX[10]; uniform int uSplitI; uniform float uSplitX;
+uniform float uFX[11]; uniform int uSplitI; uniform float uSplitX;
 uniform sampler2D tGeo,tMat,tShD; uniform sampler2DArray tDet; uniform sampler2DShadow tShC;
 uniform mat4 uShVP; uniform float uShR; uniform vec3 uLakeP;
 const vec3 SUN=vec3(1.,.73,.44)*4.3;
@@ -192,15 +192,16 @@ void main(){
 }`;
 
 // ---------- cars, rocks, cloth, palms, metal ----------
-SH.objVS = HEAD + `
+const SWAY = `
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec3 aCol; layout(location=3) in vec3 aMat; layout(location=4) in vec2 aAux;
-uniform mat4 uVP,uM; uniform float uTime; out vec3 vW,vL,vN,vNL,vC; out vec3 vM;
-void main(){ vec3 p=aPos,n=aNor;
+uniform mat4 uVP,uM; uniform float uTime; invariant gl_Position;
+void sway(inout vec3 p,inout vec3 n){   // flags ripple, leaves nod
   if(aMat.z>1.5&&aMat.z<2.5){ vec3 T=normalize(cross(vec3(0.,1.,0.),n)+1e-4); float u=dot(p,T),k=3.1,s=uTime*6.2+aAux.y;
     float a=aAux.x*.17; float d=a*(sin(u*k-s+p.y*1.1)+.45*sin(u*k*2.1-s*1.43+p.y*2.3)); float dd=a*k*(cos(u*k-s+p.y*1.1)+.94*cos(u*k*2.1-s*1.43+p.y*2.3));
     p+=n*d; n=normalize(n-T*dd); }
-  if(aMat.z>6.5&&aMat.z<7.5){ p+=vec3(sin(uTime*1.7+p.x*.4+p.y),cos(uTime*2.1+p.z*.5)*.7,cos(uTime*1.3+p.z*.4))*.09*aAux.x; }
-  vL=p; vNL=n; vec4 w=uM*vec4(p,1.); vW=w.xyz; vN=mat3(uM)*n; vC=aCol; vM=aMat; gl_Position=uVP*w; }`;
+  if(aMat.z>6.5&&aMat.z<7.5){ p+=vec3(sin(uTime*1.7+p.x*.4+p.y),cos(uTime*2.1+p.z*.5)*.7,cos(uTime*1.3+p.z*.4))*.09*aAux.x; } }`;
+SH.objVS = HEAD + SWAY + `out vec3 vW,vL,vN,vNL,vC; out vec3 vM;
+void main(){ vec3 p=aPos,n=aNor; sway(p,n); vL=p; vNL=n; vec4 w=uM*vec4(p,1.); vW=w.xyz; vN=mat3(uM)*n; vC=aCol; vM=aMat; gl_Position=uVP*w; }`;
 SH.depthFS = HEAD + `out vec4 o; void main(){ o=vec4(1.); }`;
 
 SH.objFS = `
@@ -322,6 +323,45 @@ SH.beamFS = HEAD + `in vec2 vQ; in vec4 vC; in float vD; out vec4 o; void main()
 SH.stampVS = HEAD + `layout(location=0) in vec4 aP; out vec2 vQ; void main(){ vQ=aP.zw; gl_Position=vec4(aP.xy*2.-1.,0.,1.); }`;
 SH.stampFS = HEAD + `in vec2 vQ; out vec4 o; uniform float uK; void main(){ float a=smoothstep(1.,.55,abs(vQ.x)); float t=.72+.28*step(.5,fract(vQ.y*2.6+abs(vQ.x)*.45)); o=vec4(uK>0.?uK:a*t); }`;
 
+// ---------- [FX 11] per-object motion blur ----------
+// Step 1, a motion map: for every pixel, how far did the thing in it travel across the screen while the shutter was open?
+// Stored as half that path in pixels, plus the distance to the surface on a log scale.
+const MOVE = `uniform vec2 uS; uniform float uK; out vec4 o;
+void put(vec2 v,float d){ v*=uK/max(length(v),uK); o=vec4(v/uK*.5+.5,log2(1.+max(d,0.))/12.,1.); }`;
+// still scenery only moves because the camera does: rebuild each point from the depth buffer and ask where the last camera saw it
+SH.mvCamFS = HEAD + MOVE + `in vec2 vUV; uniform highp sampler2D tDepth; uniform mat4 uRe;
+void main(){ float z=texelFetch(tDepth,ivec2(gl_FragCoord.xy),0).r; vec2 n=vUV*2.-1.; vec4 q=uRe*vec4(n,z*2.-1.,1.); put(q.w>1e-7?(n-q.xy/q.w)*uS:vec2(0.),468./(2600.-z*2599.82)); }`;
+// buggies and wheels are drawn once more, with this frame's position and the last one
+SH.mvObjVS = HEAD + SWAY + `uniform mat4 uPVP,uPM; out vec4 vA,vB;
+void main(){ vec3 p=aPos,n=aNor; sway(p,n); vec4 w=uM*vec4(p,1.); gl_Position=uVP*w; vA=gl_Position; vB=uPVP*(uPM*vec4(p,1.)); }`;
+SH.mvObjFS = HEAD + MOVE + `in vec4 vA,vB; void main(){ put((vA.xy/vA.w-vB.xy/max(vB.w,.05))*uS,vA.w*.92); }`;   // filed as 8% nearer, so the sand a wheel stands on counts as behind it
+// Step 2: the fastest motion in each tile of the screen, then in the tiles around it, so a pixel knows if something could sweep across it
+SH.mvTileFS = HEAD + `uniform highp sampler2D tA; uniform vec2 uD; uniform int uT; out vec4 o;
+void main(){ ivec2 d=ivec2(uD),s=ivec2(gl_FragCoord.xy)*(ivec2(1)+d*(uT-1)),m=textureSize(tA,0)-1; vec2 b=vec2(.5); float l=-1.;
+  for(int i=0;i<uT;i++){ vec2 e=texelFetch(tA,min(s+d*i,m),0).xy; float q=dot(e-.5,e-.5); if(q>l){l=q;b=e;} } o=vec4(b,0.,1.); }`;
+SH.mvNearFS = HEAD + `uniform highp sampler2D tA; out vec4 o;
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy),m=textureSize(tA,0)-1; vec2 b=vec2(.5); float l=-1.;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 e=texelFetch(tA,clamp(p+ivec2(x,y),ivec2(0),m),0).xy,v=e-.5; float q=dot(v,v);
+    if(q>l&&(x*y==0||abs(dot(v,vec2(x,y)))>sqrt(q*2.)*.7)){l=q;b=e;} } o=vec4(b,0.,1.); }`;
+// Step 3: average the picture along those paths
+SH.mblurFS = `
+in vec2 vUV; out vec4 o; uniform sampler2D tCol; uniform highp sampler2D tVel,tA; uniform float uK; uniform vec2 uPx;
+vec3 mv(vec2 uv){ vec3 e=textureLod(tVel,uv,0.).rgb; return vec3((e.xy*2.-1.)*uK,e.z*12.); }
+void main(){ vec2 px=gl_FragCoord.xy; vec3 c=texelFetch(tCol,ivec2(px),0).rgb; o=vec4(c,1.); if(fx(10)<.5) return;
+  float j=ign(px),k=ign(px.yx+47.);
+  vec2 vn=(texelFetch(tA,clamp(ivec2(px/uK+(vec2(j,k)-.5)*.6),ivec2(0),textureSize(tA,0)-1),0).xy*2.-1.)*uK; float ln=length(vn); if(ln<.5) return;
+  vec3 C=mv(vUV); float lc=length(C.xy); vec3 s=c;
+  // this pixel's own path. Skip anything nearer that moves differently, so the buggy never smears into the sand behind it
+  if(lc>.4){ int n=clamp(int(lc*.9)+3,3,MB_N); float w0=.05; s=c*w0;
+    for(int i=0;i<n;i++){ vec2 uv=vUV+C.xy*((float(i)+j)/float(n)*2.-1.)*uPx; vec3 S=mv(uv);
+      float w=mix(1.,clamp(1.5-length(S.xy-C.xy)/(lc*.5+1.),0.,1.),smoothstep(.02,.09,C.z-S.z)); s+=textureLod(tCol,uv,0.).rgb*w; w0+=w; }
+    s/=w0; }
+  // nearer things that swept across this pixel while the shutter was open: how much of the time did they cover it?
+  int n=clamp(int(ln*.6)+3,3,MB_M); float a=0.; vec3 f=vec3(0.); vec2 d=vn/ln;
+  for(int i=0;i<n;i++){ float t=(float(i)+k)/float(n)*2.-1.; vec2 uv=vUV+vn*t*uPx; vec3 S=mv(uv); float ls=max(length(S.xy),.01);
+    float w=smoothstep(.02,.09,C.z-S.z)*clamp(ls-abs(t)*ln+1.,0.,1.)*smoothstep(.6,.95,abs(dot(S.xy,d))/ls)*min(ln/ls,4.); if(w>0.){ f+=textureLod(tCol,uv,0.).rgb*w; a+=w; } }
+  float q=1./max(float(n),a); o=vec4(s*(1.-a*q)+f*q,1.); }`;
+
 // ---------- half resolution: ambient occlusion + volumetric fog ----------
 SH.fogFS = `
 in vec2 vUV; out vec4 o; uniform sampler2D tDepth; uniform mat4 uInv; uniform vec2 uPx; uniform float uProj;
@@ -347,9 +387,8 @@ void main(){ vec2 vUV=vUV+uPx*.5; float z=textureLod(tDepth,vUV,0.).r; vec3 P=po
 SH.brightFS = HEAD + `in vec2 vUV; out vec4 o; uniform sampler2D tA; uniform vec2 uPx; uniform float uT; void main(){ vec3 c=vec3(0.); for(int i=0;i<4;i++){ vec2 q=vec2(i&1,i>>1)*2.-1.; c+=min(texture(tA,vUV+q*uPx).rgb,vec3(24.)); } c*=.25; float l=max(c.r,max(c.g,c.b)); o=vec4(uT>0.?c*smoothstep(uT,uT*2.4,l):c,1.); }`;
 SH.blurFS = HEAD + `in vec2 vUV; out vec4 o; uniform sampler2D tA; uniform vec2 uD; void main(){ vec3 c=texture(tA,vUV).rgb*.227; c+=(texture(tA,vUV+uD*1.385).rgb+texture(tA,vUV-uD*1.385).rgb)*.316; c+=(texture(tA,vUV+uD*3.231).rgb+texture(tA,vUV-uD*3.231).rgb)*.0703; o=vec4(c,1.); }`;
 SH.compFS = `
-in vec2 vUV; out vec4 o; uniform sampler2D tCol,tFog,tB1,tB2,tDepth; uniform mat4 uInv; uniform vec2 uHPx; uniform float uBlur;
+in vec2 vUV; out vec4 o; uniform sampler2D tCol,tFog,tB1,tB2,tDepth; uniform mat4 uInv; uniform vec2 uHPx;
 void main(){ vec3 c=texture(tCol,vUV).rgb;
-  if(uBlur>.001){ vec2 q=(vUV-vec2(.5,.45)); float m=dot(q,q); for(int i=1;i<6;i++) c+=texture(tCol,vUV-q*m*uBlur*(float(i)-ign(gl_FragCoord.xy))/5.).rgb; c/=6.; }
   float z=textureLod(tDepth,vUV,0.).r; vec4 p=uInv*vec4(vec3(vUV,z)*2.-1.,1.); vec3 d=p.xyz/p.w-uCam; float dist=z>=1.?900.:length(d); d=normalize(d);
   vec4 s=vec4(0.); float ws=0.;                                   // depth-aware upsample
   for(int y=-1;y<=2;y++)for(int x=-1;x<=2;x++){ vec4 f=textureLod(tFog,(floor(vUV/uHPx-.5)+vec2(x,y)+.5)*uHPx,0.); float w=1./(.002+abs(f.w-dist)/dist*(f.w>800.?.2:1.)); s+=f*w; ws+=w; }
