@@ -1,5 +1,5 @@
 // Builds everything the player sees: dunes, track, rocks, oasis, props and buggies. No image files, all generated.
-const N = 1024, SUN = norm([-.74, .36, .50]);
+const N = 1024, SUN = norm([-.74, .52, .50]); // the sun stands 30 degrees up: high enough to stay out of your eyes, low enough for long shadows on the dunes
 const LAKE = { x: 236, z: 706, r: 92 }, SALT = { x: 800, z: 330, r: 118 }, CANYON = { x: 742, z: 764, r: 165 };
 
 function norm(v) { const l = Math.hypot(...v) || 1; return v.map(x => x / l); }
@@ -76,9 +76,9 @@ function buildTerrain() {
   for (const [a, b, s, t] of [[blur, tmp, 1, N], [tmp, blur, N, 1]]) for (let i = 0; i < N; i++) { let sum = 0; for (let k = -br; k <= br; k++) sum += a[i * t + ((k + N) % N) * s]; for (let k = 0; k < N; k++) { b[i * t + k * s] = sum / (2 * br + 1); sum += a[i * t + ((k + br + 1) % N) * s] - a[i * t + ((k - br + N) % N) * s]; } }
   for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const o = z * N + x, hx = (H[z * N + (x + 1) % N] - H[z * N + (x + N - 1) % N]) / 2, hz = (H[((z + 1) % N) * N + x] - H[((z + N - 1) % N) * N + x]) / 2, l = 1 / Math.hypot(hx, 1, hz), i = o * 4;
     geo[i] = -hx * l; geo[i + 1] = -hz * l; geo[i + 2] = S[o]; geo[i + 3] = H[o];
-    const mid = G(x / N * 8, z / N * 8, 8) * 14 + 3 * G(x / N * 60, z / N * 60, 60); mat[i] = trk[o] * 255; mat[i + 1] = 255 * sstep(SALT.r + 2, SALT.r - 14, Math.hypot(x - SALT.x, z - SALT.z) + mid) * (1 - trk[o] * .55); mat[i + 2] = 255 * clamp(rockM[o] * 1.3, 0, 1); mat[i + 3] = 255 * clamp(1 - (blur[o] - H[o]) * .13, .35, 1); }
+    const mid = G(x / N * 8, z / N * 8, 8) * 14 + 3 * G(x / N * 60, z / N * 60, 60); mat[i] = trk[o] * 255; mat[i + 1] = 255 * sstep(SALT.r + 2, SALT.r - 14, Math.hypot(x - SALT.x, z - SALT.z) + mid) * (1 - trk[o] * .55); mat[i + 2] = 255 * clamp(rockM[o] * 1.3, 0, 1); mat[i + 3] = 255 * clamp(1 - (blur[o] - H[o]) * .12, .48, 1); }
   const both = new Float32Array(N * N * 4); for (let o = 0; o < N * N; o++) { both[o * 4] = H[o]; both[o * 4 + 1] = H0[o]; both[o * 4 + 2] = flow[o]; }
-  return { H, both, geo, mat };
+  return { H, S, both, geo, mat };
 }
 // Hydraulic erosion: thousands of raindrops roll downhill. A fast drop picks up sand, a slow one drops it again,
 // so gullies cut into the slopes and fans of sediment build up at the bottom. Returns where the water ran.
@@ -99,7 +99,9 @@ function erode(H, rock) {
 }
 // [FX 19] boulders, crates and columns hide part of the sky from the ground beside them. Each is treated as a ball, and the result is stored with the heights
 function rockShade(both, col) { for (const [x, z, r] of col) { const c = r * .5, R = Math.ceil(r * 3 + 1.5); for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { const X = Math.round(x) + i, Z = Math.round(z) + j, D = Math.max(Math.hypot(X - x, Z - z), r * .7), o = ((Z & N - 1) * N + (X & N - 1)) * 4 + 3, k = Math.min(.8, 1.5 * c * r * r / Math.hypot(D, c) ** 3); both[o] = 1 - (1 - both[o]) * (1 - k); } } }
-let HM; // height lookup, same bilinear rule as the vertex shader
+let HM, HS; // height of the ground, and height of the shade that dunes and cliffs throw
+const sunAt = (x, y, z) => sstep(0, .55, y + .08 - HS[(Math.round(z) & 1023) * N + (Math.round(x) & 1023)]); // 1 in the sun, 0 in that shade
+// height lookup, same bilinear rule as the vertex shader
 function hAt(x, z) { const X = Math.floor(x), Z = Math.floor(z), u = x - X, v = z - Z, a = X & 1023, b = X + 1 & 1023, c = (Z & 1023) * N, d = (Z + 1 & 1023) * N; return lerp(lerp(HM[c + a], HM[c + b], u), lerp(HM[d + a], HM[d + b], u), v); }
 
 // ---------- geometry builder: triangles in, creased normals out ----------
@@ -116,6 +118,8 @@ class Geo {
   // chamfered box
   box(x, y, z, w, h, d, b = .12) { w /= 2; h /= 2; d /= 2; b = Math.min(w, h, d) * 2 * b; const ring = (zz, e) => { const W = w - e, H = h - e; return [[-W + b, -H], [W - b, -H], [W, -H + b], [W, H - b], [W - b, H], [-W + b, H], [-W, H - b], [-W, -H + b]].map(q => [x + q[0], y + q[1], z + zz]); };
     this.loft([ring(-d, b), ring(-d + b, 0), ring(d - b, 0), ring(d, b)]); }
+  // plain box with sharp corners, 12 triangles, for things seen from far away
+  slab(x, y, z, w, h, d) { const c = Array.from({ length: 8 }, (_, i) => [x + (i & 1 ? w : -w) / 2, y + (i & 2 ? h : -h) / 2, z + (i & 4 ? d : -d) / 2]); for (const [a, b, e, f] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 4, 6, 2], [1, 3, 7, 5], [2, 6, 7, 3], [0, 1, 5, 4]]) this.quad(c[a], c[b], c[e], c[f]); }
   tube(pts, r, n = 8, cap = true) { const rr = Array.isArray(r) ? r : pts.map(() => r); let U = null; const sec = pts.map((p, i) => { const d = norm(sub(pts[Math.min(i + 1, pts.length - 1)], pts[Math.max(i - 1, 0)])); if (!U) U = Math.abs(d[1]) > .9 ? [1, 0, 0] : [0, 1, 0]; const s = norm(cross(d, U)); U = cross(s, d); return Array.from({ length: n }, (_, k) => { const a = k / n * 6.28319; return add(add(p, s, Math.cos(a) * rr[i]), U, Math.sin(a) * rr[i]); }); }); this.loft(sec, cap); }
   // spin a [radius, offset] outline round an axis
   lathe(o, prof, n = 24, ax = 'y') { const ring = Array.from({ length: n }, (_, k) => { const a = k / n * 6.28319, c = Math.cos(a), s = Math.sin(a); return prof.map(([r, h]) => ax === 'y' ? [o[0] + r * c, o[1] + h, o[2] + r * s] : ax === 'x' ? [o[0] + h, o[1] + r * c, o[2] + r * s] : [o[0] + r * c, o[1] + r * s, o[2] + h]); });
@@ -198,13 +202,13 @@ function buildProps() {
     for (let i = 60; i < T.n - 40; i += 17 + q() * 14 | 0) { const p = q(); if (!ok(i)) continue;
       if (p < .45) for (let k = 5 + q() * 6 | 0; k > 0; k--) pebble(i + (q() * 9 | 0), (q() - .5) * 13);
       else if (p < .93 && Math.abs(T.k[i]) < .014) { const r = .75 + q() * .5, o = (q() < .5 ? 1 : -1) * (2.2 + q() * 3.6), [x, z] = side(i, o); rock(x, z, r, .85, 2); STONES.big.push({ i, lat: o, r, x, z }); for (let k = 0; k < 4; k++) pebble(i - 2 + (q() * 6 | 0), o + (q() - .5) * 5); } } }
-  // a camp in the shade of a dune, where lamps and occlusion are easy to see: flat ground, far from the track, and the sun well hidden
+  // a camp in the shade of a cliff, where lamps and occlusion are easy to see: flat ground, away from the track and from rocks, and the sun well hidden
   let camp = null; { const q = RNG(5), l = Math.hypot(SUN[0], SUN[2]), s = [SUN[0] / l, SUN[2] / l], up = SUN[1] / l; let bs = -1e9;
-    for (let i = 0; i < 9000; i++) { const x = q() * N, z = q() * N, y = hAt(x, z); if (y < 1.2 || Math.hypot(x - CANYON.x, z - CANYON.z) < CANYON.r + 30 || Math.hypot(x - SALT.x, z - SALT.z) < SALT.r + 20 || Math.hypot(x - PAD.x, z - PAD.z) < 60) continue;
-      let rough = 0; for (let a = 0; a < 12; a++) for (const r of [3, 6]) rough += Math.abs(hAt(x + r * Math.cos(a / 12 * 6.283), z + r * Math.sin(a / 12 * 6.283)) - y); if (rough > 9) continue;
+    for (let i = 0; i < 9000; i++) { const x = CANYON.x + (q() - .5) * 420, z = CANYON.z + (q() - .5) * 420, y = hAt(x, z); if (y < 1.2) continue;
+      let rough = 0; for (let a = 0; a < 12; a++) for (const r of [3, 6]) rough += Math.abs(hAt(x + r * Math.cos(a / 12 * 6.283), z + r * Math.sin(a / 12 * 6.283)) - y); if (rough > 13 || col.some(c => Math.hypot(x - c[0], z - c[1]) < c[2] + 5.5)) continue;
       let deep = 9; for (const [a, b] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]) { const h = hAt(x + a, z + b); let m = -9; for (let t = 5; t < 150; t += 5) m = Math.max(m, hAt(x + a + s[0] * t, z + b + s[1] * t) - h - t * up); deep = Math.min(deep, m); }
-      const v = Math.min(deep, 3) * 3 - rough; if (deep > .9 && v > bs && trackDist(x, z) > T.half + 16) { bs = v; camp = { x, z, s }; } }
-    if (camp) { const at = (a, b, f) => { const x = camp.x + a, z = camp.z + b, g = cell(x, z); f(g, x, hAt(x, z), z); g.m = null; }, X = s[0], Z = s[1], put = (r, f, h) => { const k = Math.atan2(Z, X) + f; at(Math.cos(k) * r, Math.sin(k) * r, h); };
+      const v = Math.min(deep, 2) * 9 - rough; if (v > bs && trackDist(x, z) > T.half + 14) { bs = v; camp = { x, z, s }; } }
+    { const at = (a, b, f) => { const x = camp.x + a, z = camp.z + b, g = cell(x, z); f(g, x, hAt(x, z), z); g.m = null; }, X = s[0], Z = s[1], put = (r, f, h) => { const k = Math.atan2(Z, X) + f; at(Math.cos(k) * r, Math.sin(k) * r, h); };
       for (let i = 0; i < 7; i++) put(4.9, .5 + i * .17, (g, x, y, z) => { g.at(x, y, z, i); g.mat(C.bark, .9, 0, 9); g.box(0, .45, 0, .11, 1.7 + (i % 3) * .12, .11, .1); });
       for (const [r, f, S, w] of [[4.6, -.55, .95, .3], [4.5, -.80, .7, 1.1]]) put(r, f, (g, x, y, z) => { g.at(x, y, z, w); g.mat([.34, .19, .09], .9, 0, 9); g.box(0, S / 2 - .03, 0, S, S, S, .02); g.mat([.24, .13, .06], .9, 0, 9); for (const h of [.05, .92]) for (const e of [1, -1]) { g.box(0, S * h, e * S * .5, S * 1.03, .1, .04, .1); g.box(e * S * .5, S * h, 0, .04, .1, S * 1.03, .1); } g.m = null; col.push([x, z, S * .6]); });
       for (const [r, f, c, m, t] of [[4.4, 2.7, C.chrome, 1, 4], [4.7, 2.9, C.teal, 0, 0]]) put(r, f, (g, x, y, z) => { g.at(x, y - .03, z, f); g.mat(c, m ? .06 : .3, m, t, .8); g.lathe([0, 0, 0], [[0, .02], [.27, .02], [.31, .03], [.30, .06], [.30, .29], [.32, .31], [.30, .33], [.30, .58], [.32, .60], [.30, .62], [.30, .85], [.31, .88], [.27, .885], [0, .885]], 28); g.m = null; col.push([x, z, .4]); });

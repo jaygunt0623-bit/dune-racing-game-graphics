@@ -35,7 +35,11 @@ const carShell = (() => { const keep = {}; return (h = .054) => {
   return keep[h] = out; }; })();
 
 function buggyBody(c1, c2, num, flag = c2) {
-  const far = new Geo(); far.mat(c1, .3, 0, 10); far.raw(carShell(.12)); // for shadows, reflections and cars far away
+  const far = new Geo(); far.mat(c1, .3, 0, 10); far.raw(carShell(.12)); // a light version for shadows, reflections and cars more than 20 m away: it keeps the outline
+  { far.mat(C.black, .62, 0, 3); far.slab(0, .40, .08, 1.10, .09, 2.5); far.slab(0, 1.79, .235, .92, .13, .09); for (const s of [1, -1]) { far.slab(s * .56, 1.32, -1.82, .03, .36, .2); far.slab(s * .86, 1.51, -1.90, .02, .20, .42); far.slab(s * .97, .43, .08, .07, .07, 1.0); far.slab(s * .98, .47, -1.96, .34, .40, .018); far.slab(s * .30, .74, -2.08, .10, .10, .16); }
+    far.mat(c1, .3, 0, 0); for (const s of [1, -1]) far.slab(s * .98, 1.17, .56, .17, .12, .10); far.mat(c2, .3, 0, 0); far.slab(0, 1.505, -1.90, 1.70, .045, .34);
+    far.mat([1, .95, .84], 1, 0, 6); for (const s of [1, -1]) far.slab(s * .31, 1.80, .275, .28, .09, .02); far.mat([1, .03, .01], 1, 0, 6); far.slab(0, 1.46, -2.076, .30, .016, .012); far.mat(C.black, .62, 0, 3); far.tube([[-.58, 1.10, -1.55], [-.60, 1.9, -1.64], [-.62, 2.95, -1.82]], [.034, .030, .024], 3);
+    far.cloth((u, v) => [-.62, 2.93 - .50 * lerp(v, .5, u * .96), -1.82 - u * .95], 5, 3, (i, j) => j === 1 ? C.cream : flag, u => u, num); }
   const g = new Geo(), steel = () => g.mat([.09, .09, .10], .42, .8, 0), dark = () => g.mat(C.black, .62, 0, 3), alu = () => g.mat([.62, .62, .64], .26, 1, 4), red = [1, .03, .01], lamp = [1, .95, .84];
   g.mat(c1, .3, 0, 10); g.raw(carShell());
   // rubber lips round the arches
@@ -58,8 +62,8 @@ function buggyBody(c1, c2, num, flag = c2) {
   g.mat(red, 1, 0, 6); g.box(0, 1.46, -2.076, .30, .016, .012, .2);              // high brake lamp
   // race number on roof and doors
   const seg = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' }, S = { a: [0, 1, 1, 0], b: [.5, .5, 0, 1], c: [.5, -.5, 0, 1], d: [0, -1, 1, 0], e: [-.5, -.5, 0, 1], f: [-.5, .5, 0, 1], g: [0, 0, 1, 0] };
-  dark(); [...String(num)].forEach((d, i, a) => { for (const k of seg[d]) { const q = S[k], ox = (i - (a.length - 1) / 2) * .17; for (const s of [1, -1]) { const Y = .80 + q[1] * .085, Z = .32 - s * (ox * .75 + q[0] * .08); g.box(s * (sideAt(Y, Z) + .003), Y, Z, .008, q[3] ? .10 : .024, q[2] ? .10 : .024, .2); } } });
-  g.tube([[-.58, 1.10, -1.55], [-.60, 1.9, -1.64], [-.62, 2.95, -1.82]], [.013, .01, .006], 5); // whip and pennant
+  dark(); [...String(num)].forEach((d, i, a) => { for (const k of seg[d]) { const q = S[k], ox = (i - (a.length - 1) / 2) * .17; for (const s of [1, -1]) { const Y = .80 + q[1] * .085, Z = .32 - s * (ox * .75 + q[0] * .08); const at = [s * (sideAt(Y, Z) + .003), Y, Z, .008, q[3] ? .10 : .024, q[2] ? .10 : .024]; g.box(...at, .2); far.mat(C.black, .62, 0, 3); far.slab(...at); } } });
+  g.tube([[-.58, 1.10, -1.55], [-.60, 1.9, -1.64], [-.62, 2.95, -1.82]], [.022, .018, .013], 5); // whip and pennant
   g.cloth((u, v) => [-.62, 2.93 - .50 * lerp(v, .5, u * .96), -1.82 - u * .95], 10, 3, (i, j) => j === 1 ? C.cream : flag, u => u, num);
   return { ...g.build(), far: far.build() };
 }
@@ -79,6 +83,11 @@ function wheelGeo(r, w) {
       g.mat([.70, .70, .72], .22, 1, 4); g.lathe([0, 0, 0], [[r * .20, o * h * .30], [r * .19, o * h * .62], [r * .12, o * h * .72], [0, o * h * .74]], 20, 'x'); g.mat([.75, .25, .05], .35, .8, 4); for (let i = 0; i < 5; i++) { const a = (i + .5) / 5 * T; g.lathe([o * h * .63, r * .145 * Math.cos(a), r * .145 * Math.sin(a)], [[0, -.01], [.014, -.01], [.014, .022], [0, .024]], 6, 'x'); } } }
   return g.build();
 }
+// the same wheel with a tenth of the triangles, for cars further away
+function wheelFar(r, w) { const g = new Geo(), h = w / 2, T = 6.28319; g.mat(C.rubber, .88, 0, 3, .5); g.lathe([0, 0, 0], [[r * .60, -h * .9], [r * .86, -h], [r * .98, -h * .8], [r * .98, h * .8], [r * .86, h], [r * .60, h * .9]], 20, 'x');
+  for (const o of [1, -1]) { g.mat([.03, .03, .032], .6, .3, 4); g.lathe([0, 0, 0], [[r * .6, o * h * .45], [0, o * h * .45]], 14, 'x'); g.mat([.70, .70, .72], .2, 1, 4); g.lathe([0, 0, 0], [[r * .65, o * h * .93], [r * .56, o * h * .9]], 20, 'x'); g.lathe([0, 0, 0], [[r * .19, o * h * .62], [0, o * h * .74]], 8, 'x');
+    g.mat([.11, .11, .12], .30, .85, 4); for (let i = 0; i < 5; i++) { const a = i / 5 * T, P = (R, k) => [o * h * .74, R * Math.cos(a) - k * Math.sin(a), R * Math.sin(a) + k * Math.cos(a)]; g.quad(P(r * .13, -r * .10), P(r * .13, r * .10), P(r * .585, r * .16), P(r * .585, -r * .16)); } }
+  return g.build(); }
 // behind the wheel, steering but not spinning: brake disc, caliper and upright. Outside is +x
 function brakeGeo(r) { const g = new Geo(); g.mat([.42, .40, .39], .30, 1, 4); g.lathe([0, 0, 0], [[r * .16, -.014], [r * .46, -.014], [r * .46, .014], [r * .16, .014]], 32, 'x'); g.mat([.70, .03, .02], .35, .1, 0); g.box(0, r * .24, -r * .34, .085, r * .30, r * .17, .3); g.mat([.10, .10, .11], .5, .7, 0); g.box(-.10, 0, 0, .12, .16, .12, .3); return g.build(); }
 // suspension arm and spring, both one unit long along +z so they can be stretched between two moving points

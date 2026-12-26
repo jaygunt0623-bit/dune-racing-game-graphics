@@ -61,11 +61,13 @@ body.touch #touch{display:flex}body.touch #spd{bottom:100px;width:auto;padding:6
 #res h2{font:800 46px/1 var(--d);margin:0 0 12px}#res table{width:100%;border-collapse:collapse;margin-bottom:18px;font-variant-numeric:tabular-nums}#res td{padding:7px 4px;border-top:1px solid var(--line)}#res td:last-child{text-align:right}#res tr.me{font-weight:700;color:var(--red)}
 #load{position:fixed;inset:0;background:#c9752f;color:#1c0d06;display:grid;place-content:center;text-align:center;padding:24px;gap:14px}#load b{font:800 64px/.9 var(--d)}#load i{display:block;height:10px;border:2px solid #1c0d06;border-radius:3px;overflow:hidden}#load i:before{content:"";display:block;height:100%;width:calc(var(--p,0)*100%);background:#1c0d06}
 @media(max-width:640px){#msg{top:232px}#map{width:96px;height:96px}#tools{top:118px;width:96px}#stat div{padding:0 9px}#stat b{font-size:21px}#info{padding:10px 14px 12px;grid-template-columns:1fr}#info h2{font-size:26px}#info p{font-size:15px;line-height:1.35}#info p+p{font-size:14px}#knob,#split span{margin-top:-60px}}
-@media(max-height:560px){#info p+p,.keys{display:none}#menu h1{font-size:52px}#info h2{font-size:24px}#cells button{min-height:52px}#tools{flex-direction:row;top:14px;right:156px;width:auto}}
+@media(max-width:350px){#stat div:last-child{display:none}}
+@media(max-height:560px){#info p+p,.keys{display:none}#menu h1{font-size:52px}#info h2{font-size:24px}#cells button{min-height:52px}}
+@media(max-height:560px) and (min-width:560px){#tools{flex-direction:row;top:14px;right:156px;width:auto}}
 </style></head><body>
 <canvas id="gl" tabindex="0" aria-label="Race view"></canvas>
 <div id="hud" hidden>
-  <div id="stat" class="paper"><div><span>Position</span><b id="hPos">6/6</b></div><div><span>Lap</span><b id="hLap">1/2</b></div><div><span>Time</span><b id="hTime">0:00.0</b></div></div>
+  <div id="stat" class="paper"><div><span>Position</span><b id="hPos">6/6</b></div><div><span>Lap</span><b id="hLap">1/2</b></div><div><span>Time</span><b id="hTime">0:00.0</b></div><div><span>FPS</span><b id="hFps">60</b></div></div>
   <canvas id="map" class="paper" width="264" height="264" aria-label="Track map"></canvas>
   <div id="tools"><button id="bLab">Effects</button><button id="bPause">Pause</button></div>
   <div id="spd" class="paper"><b id="hSpd">0</b><span>km/h</span><div id="bar" class="bar"><i></i></div><small>Drift or jump for boost</small><div id="pbox"><div id="pbar" class="bar"><i></i></div><small id="pTxt"></small></div></div>
